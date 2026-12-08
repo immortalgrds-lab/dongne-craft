@@ -1,0 +1,342 @@
+// =========================================================
+// 벡터맵 초기화, 한국 전체 자동 맞춤, 광역->세부 지역 2단계 로비 UI (실시간 깜빡임 포함)
+// =========================================================
+
+const KOREA_BOUNDS = [
+  [124.0, 32.5],
+  [131.8, 39.2]
+];
+
+const KOREA_FIT_BOUNDS = [
+  [125.6, 33.0],
+  [129.8, 38.7]
+];
+
+const map = new maplibregl.Map({
+  container: 'map',
+  style: 'https://tiles.openfreemap.org/styles/liberty',
+  center: [127.8, 35.9],
+  zoom: 5.5,
+  minZoom: 4.5,
+  maxZoom: 20,
+  maxBounds: KOREA_BOUNDS,
+  doubleClickZoom: false,
+  pitchWithRotate: false,
+  dragRotate: false
+});
+
+let lobbyMarkers = [];
+let filterActive = false;
+let mode = 'lobby';
+let selectedProvince = null;
+let currentRegion = null;
+let is3DView = false;
+
+let battleState = null;
+let battleLoopId = null;
+let nextUnitId = 1;
+
+let dragBox = null;
+let justDragged = false;
+let hoveredUnitId = null;
+let minimapDragging = false;
+let isPanningMap = false;
+let panLastClientPt = null;
+let rightDownPt = null;
+let rightDragged = false;
+
+const VISION_RANGE = {
+  base:     0.00135,
+  landmark: 0.00105,
+  turret:   0.00095,
+  marine:   0.00085,
+  tank:     0.00100,
+  fighter:  0.00155
+};
+
+function isMobileEnv() {
+  return (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
+         ('ontouchstart' in window) ||
+         window.innerWidth <= 768;
+}
+
+function project(lat, lng) {
+  return map.project([lng, lat]);
+}
+
+function getZoomScale() {
+  const baseScale = isMobileEnv() ? 3.35 : 1.65;
+  return Math.pow(2, map.getZoom() - 17) * baseScale;
+}
+
+function get3DParams() {
+  const pitchRad = (map.getPitch() * Math.PI) / 180;
+  return {
+    tilt: Math.sin(pitchRad),
+    squashY: Math.cos(pitchRad)
+  };
+}
+
+function getUnitVisualOffsetY(u, scale, tilt) {
+  if (u.kind === 'fighter') return -46 * tilt * scale;
+  if (u.kind === 'tank') return -7 * tilt * scale;
+  if (u.kind === 'marine' && tilt > 0.25) return -12 * scale;
+  return 0;
+}
+
+function getUnitHitDist(u, clickX, clickY) {
+  const pt = project(u.lat, u.lng);
+  const s = getZoomScale();
+  const { tilt } = get3DParams();
+  const offY = getUnitVisualOffsetY(u, s, tilt);
+  const dGround = Math.hypot(pt.x - clickX, pt.y - clickY);
+  const dVisual = Math.hypot(pt.x - clickX, (pt.y + offY) - clickY);
+  return Math.min(dGround, dVisual);
+}
+
+function getBaseHitDist(b, clickX, clickY) {
+  const pt = project(b.lat, b.lng);
+  const s = getZoomScale();
+  const { tilt } = get3DParams();
+  const offY = -18 * tilt * s;
+  const dGround = Math.hypot(pt.x - clickX, pt.y - clickY);
+  const dVisual = Math.hypot(pt.x - clickX, (pt.y + offY) - clickY);
+  return Math.min(dGround, dVisual);
+}
+
+function isPointInVision(lat, lng) {
+  if (!battleState) return true;
+  const st = battleState;
+  if (getDist(lat, lng, st.pBase.lat, st.pBase.lng) <= VISION_RANGE.base) return true;
+  if (st.landmark.owner === 'player' && getDist(lat, lng, st.landmark.lat, st.landmark.lng) <= VISION_RANGE.landmark) return true;
+
+  if (st.turrets) {
+    for (const t of st.turrets) {
+      if (t.team === 'player' && getDist(lat, lng, t.lat, t.lng) <= VISION_RANGE.turret) return true;
+    }
+  }
+
+  for (const u of st.units) {
+    if (u.team !== 'player') continue;
+    const r = VISION_RANGE[u.kind] || 0.00085;
+    if (getDist(lat, lng, u.lat, u.lng) <= r) return true;
+  }
+  return false;
+}
+
+function fitKoreaMap(animate = true) {
+  map.fitBounds(KOREA_FIT_BOUNDS, {
+    padding: { top: 185, bottom: 65, left: 18, right: 18 },
+    duration: animate ? 500 : 0
+  });
+}
+
+map.on('load', () => {
+  if (mode === 'lobby' && !selectedProvince) {
+    fitKoreaMap(false);
+  }
+});
+
+function selectProvince(prov) {
+  playSfx('select');
+  selectedProvince = prov;
+  closeSheet(false);
+
+  const backBtn = document.getElementById('backToNationalBtn');
+  if (backBtn) backBtn.classList.remove('hidden');
+
+  const hint = document.getElementById('lobbyHint');
+  if (hint) hint.textContent = `📡 ${prov.name}의 세부 지역을 터치해 입장하세요`;
+
+  map.fitBounds(prov.bounds, {
+    padding: { top: 185, bottom: 75, left: 26, right: 26 },
+    duration: 550
+  });
+  renderLobbyRegions();
+}
+
+function backToNationalMap() {
+  playSfx('click');
+  selectedProvince = null;
+  closeSheet(false);
+
+  const backBtn = document.getElementById('backToNationalBtn');
+  if (backBtn) backBtn.classList.add('hidden');
+
+  const hint = document.getElementById('lobbyHint');
+  if (hint) hint.textContent = '📡 광역 지역을 터치해 세부 시·군·구를 선택하세요';
+
+  fitKoreaMap(true);
+  renderLobbyRegions();
+}
+
+function toggle3DView() {
+  playSfx('click');
+  is3DView = !is3DView;
+  document.getElementById('btn3D').classList.toggle('active', is3DView);
+  map.easeTo({ pitch: is3DView ? 45 : 0, duration: 450 });
+}
+
+function centerBattle() {
+  if (currentRegion) {
+    const targetLng = battleState ? battleState.landmark.lng : currentRegion.lng;
+    const targetLat = battleState ? battleState.landmark.lat : currentRegion.lat;
+    map.flyTo({ center: [targetLng, targetLat], zoom: 16.1, pitch: is3DView ? 45 : 0, duration: 400 });
+  }
+}
+
+function updateProfileUI() {
+  const bonus = getCommanderBonus();
+  const myCount = bonus.count;
+  const rankEl = document.getElementById('rankBadge');
+  const progEl = document.getElementById('progressInfo');
+
+  if (myCount >= 5) rankEl.textContent = '👑 광역 총독';
+  else if (myCount >= 3) rankEl.textContent = '⭐ 군단장';
+  else if (myCount >= 1) rankEl.textContent = '🚩 지역 사령관';
+  else rankEl.textContent = '🎖️ 예비 지휘관';
+
+  if (myCount > 0) {
+    progEl.innerHTML = `내 영토 <b>${myCount}곳</b> <span style="color:#38bdf8;font-size:12px;">(⚡+${bonus.energy} · ❤️+${bonus.hpPct}%)</span>`;
+  } else {
+    progEl.innerHTML = `내 영토 <b>0곳</b>`;
+  }
+}
+
+function renderLobbyRegions() {
+  lobbyMarkers.forEach(m => m.remove());
+  lobbyMarkers = [];
+  if (mode !== 'lobby') return;
+
+  // 1단계: 전국 지도 -> 광역 지역 마커 (도전 중인 구역이 있으면 빨간 🔥 깜빡임 표시)
+  if (!selectedProvince) {
+    provinces.forEach(prov => {
+      const availCount = prov.subRegions.filter(r => !filterActive || r.status !== 'offline').length;
+      if (availCount === 0) return;
+
+      const alertCount = (typeof hasActiveChallengeOnRegion === 'function')
+        ? prov.subRegions.filter(r => hasActiveChallengeOnRegion(r.id)).length
+        : 0;
+
+      const el = document.createElement('div');
+      el.className = 'province-marker';
+      el.innerHTML = `
+        <div class="province-badge">
+          <span>${prov.shortName}</span>
+          <span class="province-count">${availCount}</span>
+          ${alertCount > 0 ? `<span class="province-alert">🔥${alertCount}</span>` : ''}
+        </div>
+      `;
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        selectProvince(prov);
+      });
+
+      const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
+        .setLngLat([prov.lng, prov.lat])
+        .addTo(map);
+
+      lobbyMarkers.push(marker);
+    });
+    return;
+  }
+
+  // 2단계: 세부 지역 마커 (도전 대기 중이면 빨간 파동 깜빡임 표시)
+  selectedProvince.subRegions.forEach(region => {
+    if (filterActive && region.status === 'offline') return;
+
+    const isAlert = (typeof hasActiveChallengeOnRegion === 'function') && hasActiveChallengeOnRegion(region.id);
+
+    const el = document.createElement('div');
+    el.className = 'region-marker';
+    el.innerHTML = `
+      <div class="region-tag ${isAlert ? 'tag-alert' : ''}">${isAlert ? '🔥 ' : ''}${region.shortName}</div>
+      <div class="region-dot ${isAlert ? 'dot-alert' : ''}" style="background:${statusColors[region.status]}; opacity:${region.status === 'offline' ? 0.5 : 1};"></div>
+    `;
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      playSfx('select');
+      openSheet(region);
+    });
+
+    const marker = new maplibregl.Marker({ element: el, anchor: 'bottom' })
+      .setLngLat([region.lng, region.lat])
+      .addTo(map);
+
+    lobbyMarkers.push(marker);
+  });
+}
+
+function openSheet(region) {
+  const sheet = document.getElementById('bottomSheet');
+  const nameEl = document.getElementById('regionName');
+  const descEl = document.getElementById('regionDesc');
+  const btnEl = document.getElementById('actionBtn');
+
+  nameEl.textContent = region.name;
+  btnEl.className = 'action-btn';
+  btnEl.style.cursor = 'pointer';
+
+  const isAlert = (typeof hasActiveChallengeOnRegion === 'function') && hasActiveChallengeOnRegion(region.id);
+
+  if (region.status === 'mine') {
+    if (isAlert) {
+      descEl.innerHTML = '상태: <b style="color:#facc15;">🚨 도전자가 대기 중입니다!</b><br>지금 바로 방어전에 출격하세요.';
+      btnEl.textContent = '⚔️ 즉시 방어전 출격';
+      btnEl.classList.add('btn-online');
+      btnEl.onclick = () => { playSfx('click'); acceptDefenseChallenge(); };
+    } else {
+      descEl.innerHTML = '상태: <b>내가 정복한 영토</b><br>방어 훈련(AI 모의전)을 진행할 수 있습니다.';
+      btnEl.textContent = '🛡️ 영토 방어 모의전 시작';
+      btnEl.classList.add('btn-mine');
+      btnEl.onclick = () => { playSfx('click'); startBattle(region); };
+    }
+  } else if (region.status === 'empty') {
+    descEl.innerHTML = '상태: <b>미정복 지역 (AI 수비대)</b><br>AI 수비대를 격파하고 초대 정복자가 되어보세요!';
+    btnEl.textContent = '⚔️ AI 수비대와 대결하기';
+    btnEl.classList.add('btn-empty');
+    btnEl.onclick = () => { playSfx('click'); startBattle(region); };
+  } else if (region.status === 'waiting') {
+    descEl.innerHTML = `상태: <b>1:1 대결 방 대기 중</b><br>현재 대기: ${region.owner}`;
+    btnEl.textContent = '⚔️ 1:1 대결 방 입장하기';
+    btnEl.classList.add('btn-waiting');
+    btnEl.onclick = () => { playSfx('click'); joinOrCreatePvpRoom(region); };
+  } else if (region.status === 'online') {
+    descEl.innerHTML = `상태: <b>정복됨 · 유저 대결 가능 (PvP)</b><br>현재 정복자: ${region.owner}`;
+    btnEl.textContent = '🔥 1:1 대결 신청하기 (30초 대기)';
+    btnEl.classList.add('btn-online');
+    btnEl.onclick = () => { playSfx('click'); joinOrCreatePvpRoom(region); };
+  } else {
+    descEl.innerHTML = `상태: <b>정복자 오프라인</b><br>현재 정복자: ${region.owner} (현재 대결 불가)`;
+    btnEl.textContent = '↩️ 지도로 돌아가기 (도전 불가)';
+    btnEl.classList.add('btn-offline');
+    btnEl.onclick = () => { playSfx('click'); closeSheet(true); };
+  }
+
+  map.flyTo({ center: [region.lng, region.lat], zoom: 12.5, duration: 450 });
+  sheet.classList.add('open');
+}
+
+function closeSheet(resetView = true) {
+  const sheet = document.getElementById('bottomSheet');
+  const wasOpen = sheet.classList.contains('open');
+  sheet.classList.remove('open');
+
+  if (resetView && wasOpen && mode === 'lobby') {
+    if (selectedProvince) {
+      map.fitBounds(selectedProvince.bounds, {
+        padding: { top: 185, bottom: 75, left: 26, right: 26 },
+        duration: 450
+      });
+    } else {
+      fitKoreaMap(true);
+    }
+  }
+}
+
+document.getElementById('filterBtn').addEventListener('click', function() {
+  playSfx('click');
+  filterActive = !filterActive;
+  this.classList.toggle('active', filterActive);
+  renderLobbyRegions();
+});

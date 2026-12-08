@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>동네 크래프트 - 3D 벡터맵 도로 RTS</title>
+  <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body oncontextmenu="return false;">
+
+  <!-- 9:16 모바일 비율 게임 뷰포트 -->
+  <div id="gameViewport">
+
+    <!-- ==================== 로비 UI ==================== -->
+    <div id="lobbyUI">
+      <div class="game-title-banner">
+        <div class="title-sub">3D REAL-TIME STREET RTS</div>
+        <div class="title-main">⚔️ 동네 크래프트</div>
+      </div>
+
+      <div class="top-bar">
+        <span id="rankBadge" class="rank-badge">🎖️ 예비 지휘관</span>
+        <span id="progressInfo" class="progress-info">내 영토 <b>0곳</b></span>
+      </div>
+
+      <!-- 정복자용 전역 긴급 방어 알림 배너 -->
+      <div id="defenseAlertBanner" class="defense-alert-banner hidden">
+        <div id="defenseAlertText" class="defense-alert-text">🚨 내 영토에 도전이 들어왔습니다!</div>
+        <div class="defense-alert-actions">
+          <button id="btnDefenseAccept" class="def-btn-accept" onclick="acceptDefenseChallenge()">⚔️ 즉시 방어 출격</button>
+          <button id="btnDefenseReject" class="def-btn-reject" onclick="rejectDefenseChallenge()">거절 (0/2)</button>
+        </div>
+      </div>
+
+      <!-- 좌측 상단: 랭킹 & 닉네임 변경 버튼 -->
+      <button id="rankingBtn" class="ranking-btn" onclick="openRankingModal()">🏆 랭킹</button>
+      <button id="nicknameBtn" class="nickname-btn" onclick="openNicknameModal()">✏️ 닉네임</button>
+
+      <!-- 우측 상단: 필터 & 전국 지도 복귀 버튼 -->
+      <button id="filterBtn" class="filter-btn">⚔️ 대결 가능만</button>
+      <button id="backToNationalBtn" class="back-national-btn hidden" onclick="backToNationalMap()">↩️ 전국 지도로</button>
+
+      <div class="legend">
+        <div><span class="dot" style="background:#0284c7;"></span>내가 정복한 영토</div>
+        <div><span class="dot" style="background:#64748b;"></span>미정복 (빈 구역)</div>
+        <div><span class="dot" style="background:#d97706;"></span>미정복 (방장 대기 중)</div>
+        <div><span class="dot" style="background:#059669;"></span>정복됨 (정복자 접속 중)</div>
+        <div><span class="dot" style="background:#475569;"></span>정복됨 (오프라인)</div>
+      </div>
+
+      <div id="lobbyHint" class="lobby-hint">📡 광역 지역을 터치해 세부 시·군·구를 선택하세요</div>
+
+      <div id="bottomSheet" class="bottom-sheet">
+        <div class="sheet-header">
+          <div id="regionName" class="region-title">지역 이름</div>
+          <button class="close-btn" onclick="playSfx('click'); closeSheet(true)">✕</button>
+        </div>
+        <div id="regionDesc" class="status-text">상태 설명</div>
+        <button id="actionBtn" class="action-btn">행동 버튼</button>
+      </div>
+    </div>
+
+    <!-- ==================== 전투 UI (슬림 반투명) ==================== -->
+    <div id="battleUI" class="hidden">
+      <div class="battle-top">
+        <div class="battle-stats">
+          <span id="battleRegionName" style="font-weight:bold;">전장</span>
+          <span class="stat-energy">⚡<span id="energyVal">160</span></span>
+          <button id="unitSummaryBtn" class="unit-summary-btn" onclick="toggleUnitDetail()">
+            🔵<b id="pTotal">0</b> <span style="color:#94a3b8;">vs</span> 🔴<b id="eTotal">0</b> ▾
+          </button>
+          <span class="stat-pop hidden">👥<span id="popVal">0</span>/30</span>
+        </div>
+        <div style="display:flex; gap:5px; align-items:center;">
+          <button id="btnMute" class="exit-btn" style="background:rgba(30,41,59,0.85); border-color:#64748b;" onclick="toggleMute()">🔊</button>
+          <button class="exit-btn" onclick="playSfx('click'); exitBattle()">후퇴</button>
+        </div>
+      </div>
+
+      <div id="unitCountHud" class="unit-count-hud hidden">
+        <div class="uc-row uc-player">
+          <span class="uc-label">🔵 아군 (<span id="popValDetail">0</span>/30)</span>
+          <span class="uc-items">
+            <span class="uc-item">
+              <svg class="u-icon" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5.5" r="3.2"/><path d="M8.5 10.5c0-1.1.9-2 2-2h3c1.1 0 2 .9 2 2v5.5h-1.8v6h-1.4v-5h-.6v5h-1.4v-6H8.5v-5.5z"/></svg>
+              <b id="pMarine">0</b>
+            </span>
+            <span class="uc-item">
+              <svg class="u-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M13 7h8v2h-8V7zm-5-1h6v4H8V6zM4 11h14l2 3H2l2-3zm-1 4h18c1.1 0 2 .9 2 2s-.9 2-2 2H3c-1.1 0-2-.9-2-2s.9-2 2-2z"/></svg>
+              <b id="pTank">0</b>
+            </span>
+            <span class="uc-item">✈️<b id="pFighter">0</b></span>
+          </span>
+        </div>
+        <div class="uc-row uc-enemy">
+          <span class="uc-label">🔴 적군 (시야 내)</span>
+          <span class="uc-items">
+            <span class="uc-item">
+              <svg class="u-icon" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5.5" r="3.2"/><path d="M8.5 10.5c0-1.1.9-2 2-2h3c1.1 0 2 .9 2 2v5.5h-1.8v6h-1.4v-5h-.6v5h-1.4v-6H8.5v-5.5z"/></svg>
+              <b id="eMarine">0</b>
+            </span>
+            <span class="uc-item">
+              <svg class="u-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M13 7h8v2h-8V7zm-5-1h6v4H8V6zM4 11h14l2 3H2l2-3zm-1 4h18c1.1 0 2 .9 2 2s-.9 2-2 2H3c-1.1 0-2-.9-2-2s.9-2 2-2z"/></svg>
+              <b id="eTank">0</b>
+            </span>
+            <span class="uc-item">✈️<b id="eFighter">0</b></span>
+          </span>
+        </div>
+      </div>
+
+      <div id="battleToast" class="battle-toast"></div>
+
+      <div class="zoom-controls">
+        <button class="zoom-btn" onclick="playSfx('click'); map.zoomIn()" title="확대">+</button>
+        <button class="zoom-btn" onclick="playSfx('click'); map.zoomOut()" title="축소">−</button>
+        <button class="zoom-btn" onclick="playSfx('click'); centerBattle()" title="전장 중앙">🎯</button>
+        <button id="btn3D" class="zoom-btn zoom-btn-3d" onclick="toggle3DView()" title="3D 입체 시점 전환">3D</button>
+      </div>
+
+      <div id="minimapWrap" class="minimap-wrap hidden">
+        <canvas id="minimapCanvas" width="144" height="144"></canvas>
+        <div class="minimap-label">📡 터치해 시점 이동</div>
+      </div>
+
+      <div id="baseUpgradePanel" class="base-upgrade-panel hidden">
+        <div class="panel-header">🏠 사령부 업그레이드 (주변 아군 자동 수리 중)</div>
+        <div class="upg-grid">
+          <button id="btnUpgAtk" class="upg-btn" onclick="upgradeBase('atk', this)">
+            <div class="upg-top-row">
+              <span class="upg-title">⚔️ 화력 Lv.<b id="upgAtkLv">0</b></span>
+              <span id="upgAtkSteps" class="upg-steps">
+                <i class="upg-pip"></i><i class="upg-pip"></i><i class="upg-pip"></i>
+              </span>
+            </div>
+            <span id="upgAtkCost" class="cost">⚡120 (+15%)</span>
+            <div id="upgAtkProgWrap" class="upg-progress-wrap hidden">
+              <div id="upgAtkProgBar" class="upg-progress-bar"></div>
+            </div>
+          </button>
+
+          <button id="btnUpgDef" class="upg-btn" onclick="upgradeBase('def', this)">
+            <div class="upg-top-row">
+              <span class="upg-title">🛡️ 방어 Lv.<b id="upgDefLv">0</b></span>
+              <span id="upgDefSteps" class="upg-steps">
+                <i class="upg-pip"></i><i class="upg-pip"></i><i class="upg-pip"></i>
+              </span>
+            </div>
+            <span id="upgDefCost" class="cost">⚡120 (+15%)</span>
+            <div id="upgDefProgWrap" class="upg-progress-wrap hidden">
+              <div id="upgDefProgBar" class="upg-progress-bar upg-bar-def"></div>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      <div id="unitSelectPanel" class="unit-select-panel hidden">
+        <div class="panel-header">🎯 부대 선택</div>
+        <div class="unit-tabs">
+          <button id="tab-all" class="tab-btn" onclick="selectGroup('all', this)">전체</button>
+          <button id="tab-marine" class="tab-btn" onclick="selectGroup('marine', this)">보병</button>
+          <button id="tab-tank" class="tab-btn" onclick="selectGroup('tank', this)">탱크</button>
+          <button id="tab-fighter" class="tab-btn" onclick="selectGroup('fighter', this)">전투기</button>
+          <button id="btnTouchBox" class="tab-btn box-btn" onclick="toggleTouchBoxMode()">📦 박스선택</button>
+          <button id="btnClearSel" class="tab-btn clear-btn" onclick="clearSelection()">✕ 선택해제</button>
+        </div>
+      </div>
+
+      <div class="quick-tools">
+        <button id="btnMinimapToggle" class="quick-btn" onclick="toggleMinimap()">📡 미니맵</button>
+        <button id="btnFloatingClear" class="quick-btn quick-clear hidden" onclick="clearSelection()">✕ 선택해제</button>
+        <button id="btnUnitMenuToggle" class="quick-btn" onclick="toggleUnitSelectMenu()">🎯 부대</button>
+      </div>
+
+      <div class="command-dock">
+        <button id="btn-marine" class="prod-btn" onclick="spawnPlayerUnit('marine', this)">
+          <span class="prod-label">
+            <svg class="u-icon" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5.5" r="3.2"/><path d="M8.5 10.5c0-1.1.9-2 2-2h3c1.1 0 2 .9 2 2v5.5h-1.8v6h-1.4v-5h-.6v5h-1.4v-6H8.5v-5.5z"/></svg>
+            보병
+          </span>
+          <span class="cost">⚡50</span>
+        </button>
+        <button id="btn-tank" class="prod-btn" onclick="spawnPlayerUnit('tank', this)">
+          <span class="prod-label">
+            <svg class="u-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M13 7h8v2h-8V7zm-5-1h6v4H8V6zM4 11h14l2 3H2l2-3zm-1 4h18c1.1 0 2 .9 2 2s-.9 2-2 2H3c-1.1 0-2-.9-2-2s.9-2 2-2z"/></svg>
+            전차
+          </span>
+          <span class="cost">⚡100</span>
+        </button>
+        <button id="btn-fighter" class="prod-btn" onclick="spawnPlayerUnit('fighter', this)">
+          <span class="prod-label">✈️전투기</span>
+          <span class="cost">⚡120</span>
+        </button>
+        <button id="turretBtn" class="prod-btn turret-btn" onclick="toggleTurretBuild()">
+          <span class="prod-label">🗼포탑</span>
+          <span id="turretCost" class="cost">⚡90</span>
+        </button>
+        <button id="skillBtn" class="prod-btn skill-btn" onclick="toggleAirstrike()">
+          <span class="prod-label">🚀공습</span>
+          <span id="skillCost" class="cost">⚡80</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 도로 추출 로딩 -->
+    <div id="loadingModal" class="loading-modal hidden">
+      <div class="spinner"></div>
+      <div id="loadingText" style="font-size:14px; font-weight:bold; color:#38bdf8;">교차로·최단 도로망 분석 중...</div>
+      <div style="font-size:11px; color:#94a3b8;">모든 십자로와 삼거리를 연결해 최단 경로를 계산합니다</div>
+    </div>
+
+    <!-- 전투 결과 모달 -->
+    <div id="resultModal" class="result-modal hidden">
+      <div class="result-box">
+        <div id="resultTitle" class="result-title">승리!</div>
+        <div id="resultDesc" class="result-desc">지역을 정복했습니다.</div>
+        <button class="action-btn btn-empty" onclick="playSfx('click'); closeResultAndReturn()">전국 지도로 돌아가기</button>
+      </div>
+    </div>
+
+    <!-- 1:1 PvP 매칭 대기 및 거절/시간초과 선택 모달 -->
+    <div id="pvpWaitModal" class="loading-modal hidden">
+      <div id="pvpWaitSpinner" class="spinner"></div>
+      <div id="pvpWaitTitle" style="font-size:16px; font-weight:bold; color:#facc15;">📡 1:1 대결 대기 중...</div>
+      <div id="pvpWaitTimer" style="font-size:13px; color:#cbd5e1; margin-bottom:12px;">정복자 응답 대기 중... (30초)</div>
+
+      <button id="btnPvpCancel" class="exit-btn" style="padding:10px 20px; font-size:14px;" onclick="cancelPvpWait()">대기 취소</button>
+
+      <div id="pvpChoiceActions" class="pvp-choice-actions hidden">
+        <button class="action-btn btn-empty" onclick="chooseAiBattleAfterWait()">🤖 AI 수비대와 대결하기</button>
+        <button class="action-btn btn-offline" onclick="cancelPvpWait()">↩️ 로비로 나가기</button>
+      </div>
+    </div>
+
+    <!-- 지휘관 닉네임 변경 모달 -->
+    <div id="nicknameModal" class="result-modal hidden">
+      <div class="result-box">
+        <div class="result-title" style="font-size:20px; color:#38bdf8;">✏️ 지휘관 닉네임 설정</div>
+        <div class="result-desc" style="font-size:13px; margin-bottom:12px;">전국 영토와 랭킹에 표시될 이름을 입력하세요. (최대 10자)</div>
+        <input id="nicknameInput" type="text" maxlength="10" class="nick-input" placeholder="새 닉네임 입력" />
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:12px;">
+          <button class="action-btn btn-empty" style="padding:11px;" onclick="saveNewNickname()">저장</button>
+          <button class="action-btn btn-offline" style="padding:11px;" onclick="closeNicknameModal()">취소</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 실시간 전국 영토 랭킹 모달 -->
+    <div id="rankingModal" class="result-modal hidden">
+      <div class="result-box ranking-box">
+        <div class="sheet-header" style="margin-bottom:8px;">
+          <div class="result-title" style="font-size:20px; color:#facc15; margin-bottom:0;">🏆 전국 영토 랭킹</div>
+          <button class="close-btn" onclick="closeRankingModal()">✕</button>
+        </div>
+        <div id="rankingList" class="ranking-list"></div>
+        <div id="myRankingSummary" class="my-ranking-summary"></div>
+      </div>
+    </div>
+
+    <div id="map"></div>
+    <canvas id="battleCanvas"></canvas>
+
+  </div>
+
+  <!-- Firebase Realtime Database SDK -->
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+
+  <script src="js/config.js"></script>
+  <script src="js/roadGraph.js"></script>
+  <script src="js/mapLobby.js"></script>
+  <script src="js/multiplayer.js"></script>
+  <script src="js/render.js"></script>
+  <script src="js/input.js"></script>
+  <script src="js/battle.js"></script>
+</body>
+</html>
