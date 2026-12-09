@@ -25,7 +25,7 @@ body, html {
   background: #e2e8f0;
 }
 
-/* 세로로 열었을 때도 첫 화면부터 가로 비율(16:9 와이드) 프레임으로 표시 */
+/* 스마트폰 세로로 열었을 때도 첫 화면부터 16:9 가로 프레임으로 표시 */
 @media (max-width: 768px) and (orientation: portrait) {
   #gameViewport {
     width: 100vw;
@@ -234,7 +234,7 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
   border-radius: 12px;
   padding: 8px 14px;
   display: flex;
-  gap: 14px;
+  gap: 12px;
   align-items: center;
   backdrop-filter: blur(6px);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
@@ -250,6 +250,17 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
 }
 .progress-info { font-size: 13px; color: #cbd5e1; }
 .progress-info b { color: #facc15; font-size: 14px; }
+
+.fullscreen-btn {
+  background: #1e293b;
+  border: 1.5px solid #34d399;
+  color: #a7f3d0;
+  padding: 4px 10px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: bold;
+  cursor: pointer;
+}
 
 /* 전역 긴급 방어 알림 배너 */
 .defense-alert-banner {

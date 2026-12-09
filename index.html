@@ -27,6 +27,7 @@
       <div class="top-bar">
         <span id="rankBadge" class="rank-badge">🎖️ 예비 지휘관</span>
         <span id="progressInfo" class="progress-info">내 영토 <b>0곳</b></span>
+        <button id="fullscreenBtn" class="fullscreen-btn" onclick="toggleFullscreenMode()">⛶ 전체화면</button>
       </div>
 
       <!-- 정복자용 전역 긴급 방어 알림 배너 -->
@@ -278,5 +279,18 @@
   <script src="js/render.js"></script>
   <script src="js/input.js"></script>
   <script src="js/battle.js"></script>
+
+  <script>
+    function toggleFullscreenMode() {
+      const target = document.getElementById('gameViewport') || document.documentElement;
+      if (!document.fullscreenElement) {
+        if (target.requestFullscreen) {
+          target.requestFullscreen().catch(() => {});
+        }
+      } else if (document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
+    }
+  </script>
 </body>
 </html>
