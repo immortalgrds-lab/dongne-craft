@@ -27,7 +27,9 @@
       <div class="top-bar">
         <span id="rankBadge" class="rank-badge">🎖️ 예비 지휘관</span>
         <span id="progressInfo" class="progress-info">내 영토 <b>0곳</b></span>
-        <button id="fullscreenBtn" class="fullscreen-btn" onclick="toggleFullscreenMode()">⛶ 전체화면</button>
+        <span id="fullscreenSlot" style="display:inline-flex; align-items:center;">
+          <button id="fullscreenBtn" class="fullscreen-btn intro-center" onclick="handleFullscreenClick()">⛶ 전체화면</button>
+        </span>
       </div>
 
       <!-- 정복자용 전역 긴급 방어 알림 배너 -->
@@ -281,10 +283,47 @@
   <script src="js/battle.js"></script>
 
   <script>
+    let introDocked = false;
+
     function updateFullscreenButtonLabel() {
       const btn = document.getElementById('fullscreenBtn');
       if (!btn) return;
       btn.textContent = document.fullscreenElement ? '↙ 창모드' : '⛶ 전체화면';
+    }
+
+    function dockFullscreenButtonToTopBar() {
+      const btn = document.getElementById('fullscreenBtn');
+      const slot = document.getElementById('fullscreenSlot');
+      if (!btn || !slot || introDocked) return;
+      introDocked = true;
+
+      // 현재 정중앙 좌표 측정 후 fly-transition 시작
+      const startRect = btn.getBoundingClientRect();
+      btn.classList.remove('intro-center');
+      btn.classList.add('fly-transition');
+      btn.style.left = `${startRect.left}px`;
+      btn.style.top = `${startRect.top}px`;
+      btn.style.transform = 'translate(0, 0) scale(1)';
+
+      // 우측 상단 슬롯의 목표 좌표 계산
+      const slotRect = slot.getBoundingClientRect();
+      requestAnimationFrame(() => {
+        btn.style.left = `${slotRect.left}px`;
+        btn.style.top = `${slotRect.top}px`;
+        btn.style.padding = '5px 12px';
+        btn.style.fontSize = '13px';
+      });
+
+      setTimeout(() => {
+        btn.classList.remove('fly-transition');
+        btn.style.position = '';
+        btn.style.left = '';
+        btn.style.top = '';
+        btn.style.transform = '';
+        btn.style.padding = '';
+        btn.style.fontSize = '';
+        slot.appendChild(btn);
+      }, 580);
     }
 
     function toggleFullscreenMode() {
@@ -296,6 +335,11 @@
       } else if (document.exitFullscreen) {
         document.exitFullscreen().catch(() => {});
       }
+    }
+
+    function handleFullscreenClick() {
+      dockFullscreenButtonToTopBar();
+      toggleFullscreenMode();
     }
 
     document.addEventListener('fullscreenchange', updateFullscreenButtonLabel);
