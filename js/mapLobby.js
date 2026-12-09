@@ -1,22 +1,22 @@
 // =========================================================
-// 벡터맵 초기화, 한국 전체 자동 맞춤, 광역->세부 지역 2단계 로비 UI (실시간 깜빡임 포함)
+// 벡터맵 초기화, 가로 와이드 한국 전체 자동 맞춤, 광역->세부 지역 2단계 로비 UI
 // =========================================================
 
 const KOREA_BOUNDS = [
-  [124.0, 32.5],
-  [131.8, 39.2]
+  [123.5, 32.2],
+  [132.2, 39.5]
 ];
 
 const KOREA_FIT_BOUNDS = [
-  [125.6, 33.0],
-  [129.8, 38.7]
+  [125.6, 33.1],
+  [129.8, 38.6]
 ];
 
 const map = new maplibregl.Map({
   container: 'map',
   style: 'https://tiles.openfreemap.org/styles/liberty',
   center: [127.8, 35.9],
-  zoom: 5.5,
+  zoom: 6.2,
   minZoom: 4.5,
   maxZoom: 20,
   maxBounds: KOREA_BOUNDS,
@@ -57,7 +57,7 @@ const VISION_RANGE = {
 function isMobileEnv() {
   return (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
          ('ontouchstart' in window) ||
-         window.innerWidth <= 768;
+         Math.min(window.innerWidth, window.innerHeight) <= 768;
 }
 
 function project(lat, lng) {
@@ -65,7 +65,8 @@ function project(lat, lng) {
 }
 
 function getZoomScale() {
-  const baseScale = isMobileEnv() ? 3.35 : 1.65;
+  // 가로 와이드 화면에서 전장이 한눈에 넓게 보이도록 스케일 최적화
+  const baseScale = isMobileEnv() ? 2.35 : 1.55;
   return Math.pow(2, map.getZoom() - 17) * baseScale;
 }
 
@@ -126,7 +127,7 @@ function isPointInVision(lat, lng) {
 
 function fitKoreaMap(animate = true) {
   map.fitBounds(KOREA_FIT_BOUNDS, {
-    padding: { top: 185, bottom: 65, left: 18, right: 18 },
+    padding: { top: 72, bottom: 48, left: 40, right: 40 },
     duration: animate ? 500 : 0
   });
 }
@@ -149,7 +150,7 @@ function selectProvince(prov) {
   if (hint) hint.textContent = `📡 ${prov.name}의 세부 지역을 터치해 입장하세요`;
 
   map.fitBounds(prov.bounds, {
-    padding: { top: 185, bottom: 75, left: 26, right: 26 },
+    padding: { top: 76, bottom: 54, left: 50, right: 50 },
     duration: 550
   });
   renderLobbyRegions();
@@ -181,7 +182,7 @@ function centerBattle() {
   if (currentRegion) {
     const targetLng = battleState ? battleState.landmark.lng : currentRegion.lng;
     const targetLat = battleState ? battleState.landmark.lat : currentRegion.lat;
-    map.flyTo({ center: [targetLng, targetLat], zoom: 16.1, pitch: is3DView ? 45 : 0, duration: 400 });
+    map.flyTo({ center: [targetLng, targetLat], zoom: 15.6, pitch: is3DView ? 45 : 0, duration: 400 });
   }
 }
 
@@ -208,7 +209,6 @@ function renderLobbyRegions() {
   lobbyMarkers = [];
   if (mode !== 'lobby') return;
 
-  // 1단계: 전국 지도 -> 광역 지역 마커 (도전 중인 구역이 있으면 빨간 🔥 깜빡임 표시)
   if (!selectedProvince) {
     provinces.forEach(prov => {
       const availCount = prov.subRegions.filter(r => !filterActive || r.status !== 'offline').length;
@@ -241,7 +241,6 @@ function renderLobbyRegions() {
     return;
   }
 
-  // 2단계: 세부 지역 마커 (도전 대기 중이면 빨간 파동 깜빡임 표시)
   selectedProvince.subRegions.forEach(region => {
     if (filterActive && region.status === 'offline') return;
 
@@ -313,7 +312,7 @@ function openSheet(region) {
     btnEl.onclick = () => { playSfx('click'); closeSheet(true); };
   }
 
-  map.flyTo({ center: [region.lng, region.lat], zoom: 12.5, duration: 450 });
+  map.flyTo({ center: [region.lng, region.lat], zoom: 12.8, duration: 450 });
   sheet.classList.add('open');
 }
 
@@ -325,7 +324,7 @@ function closeSheet(resetView = true) {
   if (resetView && wasOpen && mode === 'lobby') {
     if (selectedProvince) {
       map.fitBounds(selectedProvince.bounds, {
-        padding: { top: 185, bottom: 75, left: 26, right: 26 },
+        padding: { top: 76, bottom: 54, left: 50, right: 50 },
         duration: 450
       });
     } else {

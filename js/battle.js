@@ -1,5 +1,5 @@
 // =========================================================
-// RTS 전투 루프 (실시간 1:1 PvP 동기화 + 부전승 + 사령부 업그레이드 + 자동 수리 + 표준 AI)
+// RTS 전투 루프 (가로 와이드 시야 최적화 + 실시간 1:1 PvP + 부전승 + 업그레이드 + 표준 AI)
 // =========================================================
 
 function getLandmarkName(region) {
@@ -463,7 +463,7 @@ function startBattle(region) {
   map.stop();
   map.dragPan.disable();
   map.setMaxBounds(null);
-  map.setMinZoom(15.0);
+  map.setMinZoom(14.8);
 
   map.once('idle', () => {
     if (mode !== 'battle') return;
@@ -513,8 +513,8 @@ function startBattle(region) {
       [cLng + boxHalfLng, cLat + boxHalfLat]
     ];
     const panLimitBounds = [
-      [visualBounds[0][0] - 0.0020, visualBounds[0][1] - 0.0034],
-      [visualBounds[1][0] + 0.0020, visualBounds[1][1] + 0.0016]
+      [visualBounds[0][0] - 0.0032, visualBounds[0][1] - 0.0024],
+      [visualBounds[1][0] + 0.0032, visualBounds[1][1] + 0.0020]
     ];
     map.setMaxBounds(panLimitBounds);
 
@@ -534,6 +534,10 @@ function startBattle(region) {
     document.getElementById('loadingModal').classList.add('hidden');
     document.getElementById('battleUI').classList.remove('hidden');
     document.getElementById('battleRegionName').textContent = region.shortName;
+
+    // 가로 화면 여유 공간 활용: 미니맵 기본 열림
+    document.getElementById('minimapWrap')?.classList.remove('hidden');
+    document.getElementById('btnMinimapToggle')?.classList.add('active');
 
     canvas.style.display = 'block';
     resizeCanvas();
@@ -595,15 +599,16 @@ function startBattle(region) {
       showBattleToast(`⚔️ ${region.shortName} 전장 입장 (🤖 AI 수비대)`, 'yellow');
     }
 
-    const startCamLat = pBase.lat * 0.85 + lNode.lat * 0.15;
-    const startCamLng = pBase.lng * 0.85 + lNode.lng * 0.15;
+    // 아군 본진과 중앙 랜드마크가 한눈에 들어오도록 와이드 시야 설정
+    const startCamLat = pBase.lat * 0.65 + lNode.lat * 0.35;
+    const startCamLng = pBase.lng * 0.65 + lNode.lng * 0.35;
     is3DView = false;
     document.getElementById('btn3D').classList.toggle('active', false);
     map.easeTo({
       center: [startCamLng, startCamLat],
-      zoom: 16.1,
+      zoom: 15.6,
       pitch: 0,
-      padding: { top: 90, bottom: 235, left: 10, right: 10 },
+      padding: { top: 56, bottom: 90, left: 40, right: 40 },
       duration: 750
     });
 
@@ -614,7 +619,7 @@ function startBattle(region) {
     battleLoop();
   });
 
-  map.jumpTo({ center: [region.lng, region.lat], zoom: 16, pitch: 0 });
+  map.jumpTo({ center: [region.lng, region.lat], zoom: 15.8, pitch: 0 });
 }
 
 function createUnit(team, kind, lat, lng, nodeId) {
@@ -1147,7 +1152,7 @@ function closeResultAndReturn(delayRoomRemove = false) {
   map.setMinZoom(4.5);
   map.jumpTo({
     center: [127.8, 35.9],
-    zoom: 5.5,
+    zoom: 6.2,
     pitch: 0,
     bearing: 0,
     padding: { top: 0, bottom: 0, left: 0, right: 0 }

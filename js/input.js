@@ -1,5 +1,5 @@
 // =========================================================
-// PC 마우스 + 모바일 터치 하이브리드 조작 (PvP Guest 명령 전송 지원)
+// PC 마우스 + 모바일 양손 동시 터치 조작 (PvP Guest 명령 전송 지원)
 // =========================================================
 
 const mapEl = document.getElementById('map');
@@ -69,10 +69,6 @@ function toggleMinimap() {
   const btn = document.getElementById('btnMinimapToggle');
   if (!wrap) return;
   const willOpen = wrap.classList.contains('hidden');
-  document.getElementById('unitSelectPanel')?.classList.add('hidden');
-  document.getElementById('btnUnitMenuToggle')?.classList.remove('active');
-  if (willOpen) document.getElementById('baseUpgradePanel')?.classList.add('hidden');
-
   wrap.classList.toggle('hidden', !willOpen);
   btn?.classList.toggle('active', willOpen);
   playSfx('click');
@@ -83,8 +79,6 @@ function toggleUnitSelectMenu() {
   const btn = document.getElementById('btnUnitMenuToggle');
   if (!panel) return;
   const willOpen = panel.classList.contains('hidden');
-  document.getElementById('minimapWrap')?.classList.add('hidden');
-  document.getElementById('btnMinimapToggle')?.classList.remove('active');
   if (willOpen) document.getElementById('baseUpgradePanel')?.classList.add('hidden');
 
   panel.classList.toggle('hidden', !willOpen);
@@ -248,8 +242,6 @@ function updateGuideText(showToast = true) {
   const showBaseUpg = battleState.baseSelected && !battleState.airstrikeArmed && !battleState.turretArmed;
   document.getElementById('baseUpgradePanel')?.classList.toggle('hidden', !showBaseUpg);
   if (showBaseUpg) {
-    document.getElementById('minimapWrap')?.classList.add('hidden');
-    document.getElementById('btnMinimapToggle')?.classList.remove('active');
     document.getElementById('unitSelectPanel')?.classList.add('hidden');
     document.getElementById('btnUnitMenuToggle')?.classList.remove('active');
   }
@@ -319,25 +311,25 @@ minimapCanvas.addEventListener('touchstart', (e) => {
   e.stopPropagation();
   e.preventDefault();
   if (mode !== 'battle' || !battleState || battleState.ended) return;
-  if (e.touches.length === 1) {
+  if (e.targetTouches.length >= 1) {
     minimapDragging = true;
-    panFromMinimapClientPt(e.touches[0].clientX, e.touches[0].clientY);
+    panFromMinimapClientPt(e.targetTouches[0].clientX, e.targetTouches[0].clientY);
   }
 }, { passive: false });
 
 minimapCanvas.addEventListener('touchmove', (e) => {
   e.stopPropagation();
   e.preventDefault();
-  if (minimapDragging && e.touches.length === 1) {
-    panFromMinimapClientPt(e.touches[0].clientX, e.touches[0].clientY);
+  if (minimapDragging && e.targetTouches.length >= 1) {
+    panFromMinimapClientPt(e.targetTouches[0].clientX, e.targetTouches[0].clientY);
   }
 }, { passive: false });
 
 minimapCanvas.addEventListener('touchend', (e) => {
   e.stopPropagation();
-  minimapDragging = false;
-  document.getElementById('minimapWrap')?.classList.add('hidden');
-  document.getElementById('btnMinimapToggle')?.classList.remove('active');
+  if (e.targetTouches.length === 0) {
+    minimapDragging = false;
+  }
 });
 
 minimapCanvas.addEventListener('contextmenu', (e) => {
@@ -506,15 +498,17 @@ window.addEventListener('mouseup', (e) => {
   updateCursor();
 });
 
+// 양손 동시 조작 지원: e.targetTouches를 사용해 지도 위 손가락만 독립 처리
 mapContainer.addEventListener('touchstart', (e) => {
   lastTouchTime = Date.now();
   if (mode !== 'battle' || !battleState || battleState.ended) return;
 
   e.preventDefault();
   const rect = mapContainer.getBoundingClientRect();
+  const mt = e.targetTouches;
 
-  if (e.touches.length === 1) {
-    const t = e.touches[0];
+  if (mt.length === 1) {
+    const t = mt[0];
     const lx = t.clientX - rect.left;
     const ly = t.clientY - rect.top;
 
@@ -531,9 +525,9 @@ mapContainer.addEventListener('touchstart', (e) => {
     if (modeType === 'box') {
       dragBox = { startX: lx, startY: ly, curX: lx, curY: ly, active: false };
     }
-  } else if (e.touches.length === 2) {
+  } else if (mt.length === 2) {
     dragBox = null;
-    const t1 = e.touches[0], t2 = e.touches[1];
+    const t1 = mt[0], t2 = mt[1];
     touchState = {
       type: 'pinch',
       startDist: Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY),
@@ -549,20 +543,21 @@ mapContainer.addEventListener('touchmove', (e) => {
 
   e.preventDefault();
   const rect = mapContainer.getBoundingClientRect();
+  const mt = e.targetTouches;
 
-  if (touchState.type === 'pinch' && e.touches.length === 2) {
-    const t1 = e.touches[0], t2 = e.touches[1];
+  if (touchState.type === 'pinch' && mt.length === 2) {
+    const t1 = mt[0], t2 = mt[1];
     const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
     if (touchState.startDist > 10) {
       const scale = dist / touchState.startDist;
-      const nextZoom = Math.max(15.0, Math.min(20, touchState.startZoom + Math.log2(scale)));
+      const nextZoom = Math.max(14.8, Math.min(20, touchState.startZoom + Math.log2(scale)));
       map.setZoom(nextZoom);
     }
     return;
   }
 
-  if (e.touches.length === 1) {
-    const t = e.touches[0];
+  if (mt.length === 1) {
+    const t = mt[0];
     const lx = t.clientX - rect.left;
     const ly = t.clientY - rect.top;
 
@@ -590,19 +585,18 @@ mapContainer.addEventListener('touchend', (e) => {
   lastTouchTime = Date.now();
   if (mode !== 'battle' || !battleState || battleState.ended || !touchState) return;
 
-  if (touchState.type === 'box') {
-    if (dragBox && dragBox.active) {
-      applyDragBoxSelection(dragBox);
+  if (e.targetTouches.length === 0) {
+    if (touchState.type === 'box') {
+      if (dragBox && dragBox.active) {
+        applyDragBoxSelection(dragBox);
+      }
+      dragBox = null;
+      touchBoxMode = false;
+      document.getElementById('btnTouchBox')?.classList.remove('active');
+      updateGuideText(false);
+    } else if (touchState.type === 'pan' && !touchState.moved) {
+      handleMobileTap({ x: touchState.startX, y: touchState.startY });
     }
-    dragBox = null;
-    touchBoxMode = false;
-    document.getElementById('btnTouchBox')?.classList.remove('active');
-    updateGuideText(false);
-  } else if (touchState.type === 'pan' && !touchState.moved) {
-    handleMobileTap({ x: touchState.startX, y: touchState.startY });
-  }
-
-  if (e.touches.length === 0) {
     touchState = null;
   }
 });
