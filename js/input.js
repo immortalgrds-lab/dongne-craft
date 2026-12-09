@@ -1,5 +1,5 @@
 // =========================================================
-// PC 마우스 + 모바일 양손 동시 터치 조작 (상시 부대 선택 바 + 사각/원 점선 즉시 재선택)
+// PC 마우스 + 모바일 양손 동시 터치 조작 (선택 중 이동 우선 처리 + 세로 부대 토글)
 // =========================================================
 
 const mapEl = document.getElementById('map');
@@ -150,25 +150,27 @@ function updateCursor(pt) {
       }
     }
 
-    let bestPlayer = null;
-    let bestDist = unitHitR;
-    for (const u of battleState.units) {
-      if (u.team !== 'player') continue;
-      const d = getUnitHitDist(u, lastMousePt.x, lastMousePt.y);
-      if (d <= bestDist) {
-        bestDist = d;
-        bestPlayer = u;
+    if (!hasUnitsSelected && !battleState.baseSelected) {
+      let bestPlayer = null;
+      let bestDist = unitHitR;
+      for (const u of battleState.units) {
+        if (u.team !== 'player') continue;
+        const d = getUnitHitDist(u, lastMousePt.x, lastMousePt.y);
+        if (d <= bestDist) {
+          bestDist = d;
+          bestPlayer = u;
+        }
       }
-    }
-    if (bestPlayer) {
-      hoveredUnitId = bestPlayer.id;
-      setMapCursor('cursor-select');
-      return;
-    }
+      if (bestPlayer) {
+        hoveredUnitId = bestPlayer.id;
+        setMapCursor('cursor-select');
+        return;
+      }
 
-    if (getBaseHitDist(battleState.pBase, lastMousePt.x, lastMousePt.y) <= baseHitR) {
-      setMapCursor('cursor-select');
-      return;
+      if (getBaseHitDist(battleState.pBase, lastMousePt.x, lastMousePt.y) <= baseHitR) {
+        setMapCursor('cursor-select');
+        return;
+      }
     }
   }
 
@@ -240,14 +242,14 @@ function updateGuideText(showToast = true) {
     } else if (touchBoxMode) {
       showBattleToast('📦 화면을 드래그해 유닛을 묶어 선택!', 'green');
     } else if (battleState.baseSelected) {
-      showBattleToast('🏠 사령부 선택됨 · 좌측 업그레이드 / 맵 터치: 집결지', 'blue');
+      showBattleToast('🏠 사령부 선택됨 · 업그레이드 / 맵 터치: 집결지', 'blue');
     } else if (battleState.selectedUnitIds.length > 0) {
       if (battleState.selectedUnitIds.length === 1) {
         const u = battleState.units.find(x => x.id === battleState.selectedUnitIds[0]);
         const label = u ? UNIT_SPECS[u.kind].name : '1기';
-        showBattleToast(`🎯 ${label} 선택됨 · 땅·적 터치: 이동/공격`, 'yellow');
+        showBattleToast(`🎯 ${label} 선택됨 · 맵 터치: 이동/공격`, 'yellow');
       } else {
-        showBattleToast(`🎯 ${battleState.selectedUnitIds.length}기 선택됨 · 땅·적 터치: 이동/공격`, 'yellow');
+        showBattleToast(`🎯 ${battleState.selectedUnitIds.length}기 선택됨 · 맵 터치: 이동/공격`, 'yellow');
       }
     }
   }
@@ -589,11 +591,10 @@ mapContainer.addEventListener('touchend', (e) => {
   }
 });
 
-// 본진 또는 다른 유닛 사각 영역을 누르면 기존 선택 상태와 무관하게 즉시 전환
+// 유닛/본진이 선택된 상태에서는 다른 아군 유닛 위치로 터치해도 이동/집결 명령을 우선 실행
 function handleMobileTap(clickPt) {
   const lngLat = map.unproject([clickPt.x, clickPt.y]);
   const { lat, lng } = lngLat;
-  const now = Date.now();
 
   if (battleState.turretArmed) {
     executeTurretBuild(lat, lng);
@@ -601,6 +602,11 @@ function handleMobileTap(clickPt) {
   }
   if (battleState.airstrikeArmed) {
     executeAirstrike(lat, lng);
+    return;
+  }
+
+  if (battleState.baseSelected || battleState.selectedUnitIds.length > 0) {
+    handleBattleRightClick(clickPt);
     return;
   }
 
@@ -618,25 +624,9 @@ function handleMobileTap(clickPt) {
   const topHitUnit = hitUnits.length > 0 ? hitUnits[0].u : null;
 
   if (topHitUnit) {
-    if (lastUnitTap.kind === topHitUnit.kind && (now - lastUnitTap.time) < 400) {
-      const sameKindIds = battleState.units
-        .filter(u => u.team === 'player' && u.kind === topHitUnit.kind)
-        .map(u => u.id);
-      battleState.baseSelected = false;
-      battleState.selectedUnitIds = sameKindIds;
-      activeRosterGroup = null;
-      lastUnitTap = { kind: null, time: 0 };
-      syncRosterButtonStates();
-      playSfx('select');
-      showBattleToast(`🎯 ${UNIT_SPECS[topHitUnit.kind].name} 전체(${sameKindIds.length}기) 선택!`, 'yellow');
-      updateGuideText(false);
-      return;
-    }
-
     battleState.baseSelected = false;
     battleState.selectedUnitIds = [topHitUnit.id];
     activeRosterGroup = null;
-    lastUnitTap = { kind: topHitUnit.kind, time: now };
     syncRosterButtonStates();
     playSfx('select');
     battleState.effects.push({ lat: topHitUnit.lat, lng: topHitUnit.lng, color: '#facc15', r: 8, maxR: 26, alpha: 1 });
@@ -648,17 +638,10 @@ function handleMobileTap(clickPt) {
     battleState.baseSelected = true;
     battleState.selectedUnitIds = [];
     activeRosterGroup = null;
-    lastUnitTap = { kind: null, time: 0 };
     syncRosterButtonStates();
     playSfx('base');
     battleState.effects.push({ lat: battleState.pBase.lat, lng: battleState.pBase.lng, color: '#38bdf8', r: 22, maxR: 58, alpha: 1 });
     updateGuideText();
-    return;
-  }
-
-  lastUnitTap = { kind: null, time: 0 };
-  if (battleState.baseSelected || battleState.selectedUnitIds.length > 0) {
-    handleBattleRightClick(clickPt);
   }
 }
 
@@ -852,9 +835,6 @@ map.on('click', (e) => {
 
   const { lat, lng } = e.lngLat;
   const clickPt = e.point;
-  const s = getZoomScale();
-  const unitHitR = Math.max(24, 28 * s);
-  const baseHitR = Math.max(40, 48 * s);
 
   if (battleState.turretArmed) {
     executeTurretBuild(lat, lng);
@@ -865,6 +845,16 @@ map.on('click', (e) => {
     return;
   }
 
+  // 이미 유닛이나 본진이 선택된 상태라면 좌클릭 시에도 다른 유닛을 가로채지 않고 이동/집결 명령 실행
+  if (battleState.baseSelected || battleState.selectedUnitIds.length > 0) {
+    handleBattleRightClick(clickPt);
+    return;
+  }
+
+  const s = getZoomScale();
+  const unitHitR = Math.max(24, 28 * s);
+  const baseHitR = Math.max(40, 48 * s);
+
   const hitUnits = [];
   for (const u of battleState.units) {
     if (u.team !== 'player') continue;
@@ -874,13 +864,7 @@ map.on('click', (e) => {
 
   if (hitUnits.length > 0) {
     hitUnits.sort((a, b) => a.pxDist - b.pxDist);
-    let pick = hitUnits[0].u;
-    if (battleState.selectedUnitIds.length === 1) {
-      const curIdx = hitUnits.findIndex(h => h.u.id === battleState.selectedUnitIds[0]);
-      if (curIdx !== -1 && hitUnits.length > 1) {
-        pick = hitUnits[(curIdx + 1) % hitUnits.length].u;
-      }
-    }
+    const pick = hitUnits[0].u;
     battleState.baseSelected = false;
     battleState.selectedUnitIds = [pick.id];
     activeRosterGroup = null;
@@ -899,17 +883,9 @@ map.on('click', (e) => {
     playSfx('base');
     battleState.effects.push({ lat: battleState.pBase.lat, lng: battleState.pBase.lng, color: '#38bdf8', r: 22, maxR: 58, alpha: 1 });
     updateGuideText();
-    return;
   }
-
-  battleState.baseSelected = false;
-  battleState.selectedUnitIds = [];
-  activeRosterGroup = null;
-  syncRosterButtonStates();
-  updateGuideText(false);
 });
 
-// 전체 / 보병 / 탱크 / 전투기 토글 선택 (한 번 더 누르면 선택해제)
 function toggleRosterGroup(group, btnEl) {
   if (!battleState || battleState.ended) return;
 
