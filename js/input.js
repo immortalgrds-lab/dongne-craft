@@ -1,5 +1,5 @@
 // =========================================================
-// PC 마우스 + 모바일 양손 동시 터치 조작 (PvP Guest 명령 전송 지원)
+// PC 마우스 + 모바일 양손 동시 터치 조작 (상시 부대 선택 바 + 사각/원 점선 즉시 재선택)
 // =========================================================
 
 const mapEl = document.getElementById('map');
@@ -29,6 +29,7 @@ const CURSOR_CLASSES = [
 let currentCursor = '';
 let lastMousePt = null;
 
+let activeRosterGroup = null; // 'all' | 'marine' | 'tank' | 'fighter' | null
 let touchBoxMode = false;
 let touchState = null;
 let lastTouchTime = 0;
@@ -61,7 +62,17 @@ function showBattleToast(msg, tone = 'yellow') {
   if (toastTimer) clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     el.classList.remove('show');
-  }, 2400);
+  }, 2200);
+}
+
+function syncRosterButtonStates() {
+  const groups = ['all', 'marine', 'tank', 'fighter'];
+  groups.forEach((g) => {
+    const btn = document.getElementById(`tab-${g}`);
+    if (btn) btn.classList.toggle('selected', activeRosterGroup === g);
+  });
+  const boxBtn = document.getElementById('btnTouchBox');
+  if (boxBtn) boxBtn.classList.toggle('selected', touchBoxMode);
 }
 
 function toggleMinimap() {
@@ -70,18 +81,6 @@ function toggleMinimap() {
   if (!wrap) return;
   const willOpen = wrap.classList.contains('hidden');
   wrap.classList.toggle('hidden', !willOpen);
-  btn?.classList.toggle('active', willOpen);
-  playSfx('click');
-}
-
-function toggleUnitSelectMenu() {
-  const panel = document.getElementById('unitSelectPanel');
-  const btn = document.getElementById('btnUnitMenuToggle');
-  if (!panel) return;
-  const willOpen = panel.classList.contains('hidden');
-  if (willOpen) document.getElementById('baseUpgradePanel')?.classList.add('hidden');
-
-  panel.classList.toggle('hidden', !willOpen);
   btn?.classList.toggle('active', willOpen);
   playSfx('click');
 }
@@ -129,8 +128,8 @@ function updateCursor(pt) {
 
   const hasUnitsSelected = battleState.selectedUnitIds.length > 0;
   const s = getZoomScale();
-  const unitHitR = Math.max(22, 26 * s);
-  const baseHitR = Math.max(38, 46 * s);
+  const unitHitR = Math.max(24, 28 * s);
+  const baseHitR = Math.max(40, 48 * s);
 
   if (lastMousePt) {
     if (hasUnitsSelected) {
@@ -186,10 +185,6 @@ function updateCursor(pt) {
   setMapCursor('cursor-select');
 }
 
-function clearTabHighlights() {
-  document.querySelectorAll('.tab-btn:not(.box-btn):not(.clear-btn)').forEach(b => b.classList.remove('active'));
-}
-
 function toggleTouchBoxMode() {
   if (!battleState || battleState.ended) return;
   battleState.turretArmed = false;
@@ -198,13 +193,10 @@ function toggleTouchBoxMode() {
   document.getElementById('skillBtn')?.classList.remove('armed');
 
   touchBoxMode = !touchBoxMode;
-  const btn = document.getElementById('btnTouchBox');
-  if (btn) btn.classList.toggle('active', touchBoxMode);
-
   if (touchBoxMode) {
-    document.getElementById('unitSelectPanel')?.classList.add('hidden');
-    document.getElementById('btnUnitMenuToggle')?.classList.remove('active');
+    activeRosterGroup = null;
   }
+  syncRosterButtonStates();
   playSfx('click');
   updateGuideText();
 }
@@ -216,14 +208,12 @@ function clearSelection() {
   battleState.airstrikeArmed = false;
   battleState.turretArmed = false;
   touchBoxMode = false;
+  activeRosterGroup = null;
   lastUnitTap = { kind: null, time: 0 };
   document.getElementById('skillBtn')?.classList.remove('armed');
   document.getElementById('turretBtn')?.classList.remove('armed');
-  document.getElementById('btnTouchBox')?.classList.remove('active');
-  document.getElementById('unitSelectPanel')?.classList.add('hidden');
-  document.getElementById('btnUnitMenuToggle')?.classList.remove('active');
   document.getElementById('baseUpgradePanel')?.classList.add('hidden');
-  clearTabHighlights();
+  syncRosterButtonStates();
   playSfx('click');
   updateGuideText(false);
 }
@@ -241,10 +231,6 @@ function updateGuideText(showToast = true) {
 
   const showBaseUpg = battleState.baseSelected && !battleState.airstrikeArmed && !battleState.turretArmed;
   document.getElementById('baseUpgradePanel')?.classList.toggle('hidden', !showBaseUpg);
-  if (showBaseUpg) {
-    document.getElementById('unitSelectPanel')?.classList.add('hidden');
-    document.getElementById('btnUnitMenuToggle')?.classList.remove('active');
-  }
 
   if (showToast) {
     if (battleState.airstrikeArmed) {
@@ -254,7 +240,7 @@ function updateGuideText(showToast = true) {
     } else if (touchBoxMode) {
       showBattleToast('📦 화면을 드래그해 유닛을 묶어 선택!', 'green');
     } else if (battleState.baseSelected) {
-      showBattleToast('🏠 사령부 선택됨 · 업그레이드 / 땅 터치: 집결지', 'blue');
+      showBattleToast('🏠 사령부 선택됨 · 좌측 업그레이드 / 맵 터치: 집결지', 'blue');
     } else if (battleState.selectedUnitIds.length > 0) {
       if (battleState.selectedUnitIds.length === 1) {
         const u = battleState.units.find(x => x.id === battleState.selectedUnitIds[0]);
@@ -387,25 +373,28 @@ function applyDragBoxSelection(box) {
   if (selected.length > 0) {
     battleState.baseSelected = false;
     battleState.selectedUnitIds = selected;
-    clearTabHighlights();
+    activeRosterGroup = null;
+    syncRosterButtonStates();
     playSfx('select');
   } else {
     const bPt = project(battleState.pBase.lat, battleState.pBase.lng);
-    const bHalf = 34 * s;
-    const bTop = bPt.y - (34 + 28 * tilt) * s;
-    const bBot = bPt.y + 34 * s;
+    const bHalf = 36 * s;
+    const bTop = bPt.y - (36 + 28 * tilt) * s;
+    const bBot = bPt.y + 36 * s;
     const baseOverlaps = !(maxX < bPt.x - bHalf || minX > bPt.x + bHalf || maxY < bTop || minY > bBot);
 
     if (baseOverlaps) {
       battleState.baseSelected = true;
       battleState.selectedUnitIds = [];
-      clearTabHighlights();
+      activeRosterGroup = null;
+      syncRosterButtonStates();
       playSfx('base');
       battleState.effects.push({ lat: battleState.pBase.lat, lng: battleState.pBase.lng, color: '#38bdf8', r: 22, maxR: 58, alpha: 1 });
     } else {
       battleState.baseSelected = false;
       battleState.selectedUnitIds = [];
-      clearTabHighlights();
+      activeRosterGroup = null;
+      syncRosterButtonStates();
     }
   }
   updateGuideText();
@@ -498,7 +487,6 @@ window.addEventListener('mouseup', (e) => {
   updateCursor();
 });
 
-// 양손 동시 조작 지원: e.targetTouches를 사용해 지도 위 손가락만 독립 처리
 mapContainer.addEventListener('touchstart', (e) => {
   lastTouchTime = Date.now();
   if (mode !== 'battle' || !battleState || battleState.ended) return;
@@ -592,7 +580,7 @@ mapContainer.addEventListener('touchend', (e) => {
       }
       dragBox = null;
       touchBoxMode = false;
-      document.getElementById('btnTouchBox')?.classList.remove('active');
+      syncRosterButtonStates();
       updateGuideText(false);
     } else if (touchState.type === 'pan' && !touchState.moved) {
       handleMobileTap({ x: touchState.startX, y: touchState.startY });
@@ -601,6 +589,7 @@ mapContainer.addEventListener('touchend', (e) => {
   }
 });
 
+// 본진 또는 다른 유닛 사각 영역을 누르면 기존 선택 상태와 무관하게 즉시 전환
 function handleMobileTap(clickPt) {
   const lngLat = map.unproject([clickPt.x, clickPt.y]);
   const { lat, lng } = lngLat;
@@ -616,8 +605,8 @@ function handleMobileTap(clickPt) {
   }
 
   const s = getZoomScale();
-  const unitHitR = Math.max(30, 26 * s);
-  const baseHitR = Math.max(44, 44 * s);
+  const unitHitR = Math.max(30, 28 * s);
+  const baseHitR = Math.max(46, 48 * s);
 
   const hitUnits = [];
   for (const u of battleState.units) {
@@ -628,32 +617,27 @@ function handleMobileTap(clickPt) {
   hitUnits.sort((a, b) => a.pxDist - b.pxDist);
   const topHitUnit = hitUnits.length > 0 ? hitUnits[0].u : null;
 
-  if (battleState.baseSelected || battleState.selectedUnitIds.length > 0) {
-    if (topHitUnit && lastUnitTap.kind === topHitUnit.kind && (now - lastUnitTap.time) < 400) {
+  if (topHitUnit) {
+    if (lastUnitTap.kind === topHitUnit.kind && (now - lastUnitTap.time) < 400) {
       const sameKindIds = battleState.units
         .filter(u => u.team === 'player' && u.kind === topHitUnit.kind)
         .map(u => u.id);
-
       battleState.baseSelected = false;
       battleState.selectedUnitIds = sameKindIds;
+      activeRosterGroup = null;
       lastUnitTap = { kind: null, time: 0 };
-      clearTabHighlights();
+      syncRosterButtonStates();
       playSfx('select');
       showBattleToast(`🎯 ${UNIT_SPECS[topHitUnit.kind].name} 전체(${sameKindIds.length}기) 선택!`, 'yellow');
       updateGuideText(false);
       return;
     }
 
-    lastUnitTap = { kind: null, time: 0 };
-    handleBattleRightClick(clickPt);
-    return;
-  }
-
-  if (topHitUnit) {
     battleState.baseSelected = false;
     battleState.selectedUnitIds = [topHitUnit.id];
+    activeRosterGroup = null;
     lastUnitTap = { kind: topHitUnit.kind, time: now };
-    clearTabHighlights();
+    syncRosterButtonStates();
     playSfx('select');
     battleState.effects.push({ lat: topHitUnit.lat, lng: topHitUnit.lng, color: '#facc15', r: 8, maxR: 26, alpha: 1 });
     updateGuideText();
@@ -663,11 +647,18 @@ function handleMobileTap(clickPt) {
   if (getBaseHitDist(battleState.pBase, clickPt.x, clickPt.y) <= baseHitR) {
     battleState.baseSelected = true;
     battleState.selectedUnitIds = [];
+    activeRosterGroup = null;
     lastUnitTap = { kind: null, time: 0 };
-    clearTabHighlights();
+    syncRosterButtonStates();
     playSfx('base');
     battleState.effects.push({ lat: battleState.pBase.lat, lng: battleState.pBase.lng, color: '#38bdf8', r: 22, maxR: 58, alpha: 1 });
     updateGuideText();
+    return;
+  }
+
+  lastUnitTap = { kind: null, time: 0 };
+  if (battleState.baseSelected || battleState.selectedUnitIds.length > 0) {
+    handleBattleRightClick(clickPt);
   }
 }
 
@@ -862,8 +853,8 @@ map.on('click', (e) => {
   const { lat, lng } = e.lngLat;
   const clickPt = e.point;
   const s = getZoomScale();
-  const unitHitR = Math.max(22, 26 * s);
-  const baseHitR = Math.max(38, 46 * s);
+  const unitHitR = Math.max(24, 28 * s);
+  const baseHitR = Math.max(40, 48 * s);
 
   if (battleState.turretArmed) {
     executeTurretBuild(lat, lng);
@@ -892,7 +883,8 @@ map.on('click', (e) => {
     }
     battleState.baseSelected = false;
     battleState.selectedUnitIds = [pick.id];
-    clearTabHighlights();
+    activeRosterGroup = null;
+    syncRosterButtonStates();
     playSfx('select');
     battleState.effects.push({ lat: pick.lat, lng: pick.lng, color: '#facc15', r: 8, maxR: 26, alpha: 1 });
     updateGuideText();
@@ -902,7 +894,8 @@ map.on('click', (e) => {
   if (getBaseHitDist(battleState.pBase, clickPt.x, clickPt.y) <= baseHitR) {
     battleState.baseSelected = true;
     battleState.selectedUnitIds = [];
-    clearTabHighlights();
+    activeRosterGroup = null;
+    syncRosterButtonStates();
     playSfx('base');
     battleState.effects.push({ lat: battleState.pBase.lat, lng: battleState.pBase.lng, color: '#38bdf8', r: 22, maxR: 58, alpha: 1 });
     updateGuideText();
@@ -911,24 +904,34 @@ map.on('click', (e) => {
 
   battleState.baseSelected = false;
   battleState.selectedUnitIds = [];
-  clearTabHighlights();
+  activeRosterGroup = null;
+  syncRosterButtonStates();
   updateGuideText(false);
 });
 
-function selectGroup(group, btnEl) {
-  if (!battleState) return;
+// 전체 / 보병 / 탱크 / 전투기 토글 선택 (한 번 더 누르면 선택해제)
+function toggleRosterGroup(group, btnEl) {
+  if (!battleState || battleState.ended) return;
+
+  if (activeRosterGroup === group) {
+    battleState.selectedUnitIds = [];
+    activeRosterGroup = null;
+    syncRosterButtonStates();
+    playSfx('click');
+    showBattleToast('선택 해제됨', 'blue');
+    updateGuideText(false);
+    return;
+  }
+
   battleState.baseSelected = false;
+  touchBoxMode = false;
   battleState.selectedUnitIds = battleState.units
     .filter(u => u.team === 'player' && (group === 'all' || u.kind === group))
     .map(u => u.id);
 
+  activeRosterGroup = battleState.selectedUnitIds.length > 0 ? group : null;
   lastUnitTap = { kind: null, time: 0 };
-  clearTabHighlights();
-  if (btnEl) btnEl.classList.add('active');
-
-  document.getElementById('unitSelectPanel')?.classList.add('hidden');
-  document.getElementById('btnUnitMenuToggle')?.classList.remove('active');
-
+  syncRosterButtonStates();
   playSfx(battleState.selectedUnitIds.length > 0 ? 'select' : 'error');
   updateGuideText();
 }
@@ -978,10 +981,9 @@ function toggleTurretBuild() {
 
   battleState.airstrikeArmed = false;
   touchBoxMode = false;
+  activeRosterGroup = null;
   document.getElementById('skillBtn')?.classList.remove('armed');
-  document.getElementById('btnTouchBox')?.classList.remove('active');
-  document.getElementById('unitSelectPanel')?.classList.add('hidden');
-  document.getElementById('btnUnitMenuToggle')?.classList.remove('active');
+  syncRosterButtonStates();
 
   battleState.turretArmed = !battleState.turretArmed;
   btn.classList.toggle('armed', battleState.turretArmed);
@@ -1000,10 +1002,9 @@ function toggleAirstrike() {
 
   battleState.turretArmed = false;
   touchBoxMode = false;
+  activeRosterGroup = null;
   document.getElementById('turretBtn')?.classList.remove('armed');
-  document.getElementById('btnTouchBox')?.classList.remove('active');
-  document.getElementById('unitSelectPanel')?.classList.add('hidden');
-  document.getElementById('btnUnitMenuToggle')?.classList.remove('active');
+  syncRosterButtonStates();
 
   battleState.airstrikeArmed = !battleState.airstrikeArmed;
   btn.classList.toggle('armed', battleState.airstrikeArmed);

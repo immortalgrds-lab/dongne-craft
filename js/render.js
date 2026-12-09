@@ -1,5 +1,5 @@
 // =========================================================
-// 9:16 뷰포트 캔버스, 슬림 고층 3D 방어 타워·사령부·업그레이드 진화 유닛 렌더링, 폭발, 안개, 미니맵
+// 와이드 뷰포트 캔버스, 슬림 고층 3D 방어 타워·사령부(미선택 사각 점선)·유닛(미선택 사각 점선 / 선택 원 점선), 미니맵
 // =========================================================
 
 const viewportEl = document.getElementById('gameViewport');
@@ -184,7 +184,7 @@ function drawMinimap() {
   minimapCtx.strokeRect(nw.x, nw.y, se.x - nw.x, se.y - nw.y);
 }
 
-// 슬림 고층 3D 군사 방어 타워 (가로·세로 1/2 축소, 높이는 유지)
+// 슬림 고층 3D 군사 방어 타워
 function drawTurretShape(t, pt, frame, scale, tilt, squashY) {
   const isPlayer = (t.team === 'player');
   const atkLv = (isPlayer && battleState && battleState.upgrades) ? battleState.upgrades.atk : 0;
@@ -199,7 +199,6 @@ function drawTurretShape(t, pt, frame, scale, tilt, squashY) {
   ctx.translate(pt.x, pt.y);
   ctx.scale(scale, scale);
 
-  // 1) 지면 그림자
   ctx.save();
   ctx.scale(1, squashY);
   ctx.fillStyle = 'rgba(15, 23, 42, 0.44)';
@@ -208,7 +207,6 @@ function drawTurretShape(t, pt, frame, scale, tilt, squashY) {
   ctx.fill();
   ctx.restore();
 
-  // 2) 8각 콘크리트 기단
   const padRaw = [
     [-4, -8], [4, -8], [8, -4], [8, 4],
     [4, 8], [-4, 8], [-8, 4], [-8, -4]
@@ -256,7 +254,6 @@ function drawTurretShape(t, pt, frame, scale, tilt, squashY) {
   ctx.setLineDash([]);
   ctx.restore();
 
-  // 3) 3D 경사 장갑 타워 기둥
   const shaftRaw = [
     [-2.75, -5.5], [2.75, -5.5], [5.5, -2.75], [5.5, 2.75],
     [2.75, 5.5], [-2.75, 5.5], [-5.5, 2.75], [-5.5, -2.75]
@@ -284,7 +281,6 @@ function drawTurretShape(t, pt, frame, scale, tilt, squashY) {
   ctx.fill();
   ctx.stroke();
 
-  // 4) 회전 쌍열 기관포 헤드
   const recoil = t.fireFlash > 2 ? -2.2 : 0;
   ctx.save();
   ctx.translate(0, topY - 2 * tilt);
@@ -339,7 +335,7 @@ function drawTurretShape(t, pt, frame, scale, tilt, squashY) {
   ctx.restore();
 }
 
-// 대형 2단 3D 장갑 사령부 기지
+// 대형 2단 3D 장갑 사령부 기지 (아군 미선택 시 사각 점선 표시, 선택 시 링 강조)
 function drawBaseShape(b, pt, frame, isSelected, scale, tilt, squashY) {
   const isPlayer = (b.team === 'player');
   const accent = isPlayer ? '#38bdf8' : '#ef4444';
@@ -355,19 +351,30 @@ function drawBaseShape(b, pt, frame, isSelected, scale, tilt, squashY) {
   ctx.translate(pt.x, pt.y);
   ctx.scale(scale, scale);
 
-  if (isPlayer && isSelected) {
+  if (isPlayer) {
     ctx.save();
     ctx.scale(1, squashY);
-    const pulse = 3 + Math.sin(frame * 0.16) * 2.8;
-    ctx.beginPath();
-    ctx.arc(0, 0, 56 + pulse, 0, Math.PI * 2);
-    ctx.setLineDash([6, 4]);
-    ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = 3.2;
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = 'rgba(56, 189, 248, 0.18)';
-    ctx.fill();
+    if (isSelected) {
+      const pulse = 3 + Math.sin(frame * 0.16) * 2.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, 56 + pulse, 0, Math.PI * 2);
+      ctx.setLineDash([6, 4]);
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 3.4;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.18)';
+      ctx.fill();
+    } else {
+      // 미선택 아군 본진: 사각 점선 선택 영역
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.92)';
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([6, 4]);
+      ctx.strokeRect(-46, -46, 92, 92);
+      ctx.fillRect(-46, -46, 92, 92);
+      ctx.setLineDash([]);
+    }
     ctx.restore();
   }
 
@@ -582,9 +589,7 @@ function drawBaseShape(b, pt, frame, isSelected, scale, tilt, squashY) {
   ctx.restore();
 }
 
-// =========================================================
-// 3D 맵 시점 연동 입체 유닛 + 방안 3 (파츠 진화 + 보호막 + MAX 황금 오라)
-// =========================================================
+// 미선택 아군 유닛: 사각 점선 / 선택된 아군 유닛: 원 점선 강조
 function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY) {
   const isPlayer = (u.team === 'player');
   const atkLv = (isPlayer && battleState && battleState.upgrades) ? battleState.upgrades.atk : 0;
@@ -598,7 +603,6 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
   ctx.translate(pt.x, pt.y);
   ctx.scale(scale, scale);
 
-  // [방안 3] 화력·방어 모두 MAX(Lv.3) 시 발밑 황금색 정예 회전 오라
   if (isMaxElite) {
     ctx.save();
     ctx.scale(1, squashY);
@@ -613,7 +617,6 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
     ctx.arc(0, 0, auraR, 0, Math.PI * 2);
     ctx.fill();
 
-    // 회전하는 황금 호 2개
     ctx.rotate(frame * 0.05);
     ctx.strokeStyle = '#facc15';
     ctx.lineWidth = 2.2;
@@ -626,32 +629,41 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
     ctx.restore();
   }
 
-  // 발밑 선택/소속 점선 링
+  // 아군 유닛: 선택 시 원 점선 / 미선택 시 사각 점선
   ctx.save();
   ctx.scale(1, squashY);
-  const pulse = isSelected ? (1.8 + Math.sin(frame * 0.16) * 1.8) : 0;
-  const ringR = u.radius + (isSelected ? 9 + pulse : (isHovered ? 8 : 6.5));
-  ctx.beginPath();
-  ctx.arc(0, 0, ringR, 0, Math.PI * 2);
-  ctx.setLineDash([4, 3]);
-  if (isSelected) {
+  if (isPlayer && isSelected) {
+    const pulse = 2.2 + Math.sin(frame * 0.18) * 2.0;
+    const circleR = u.radius + 10 + pulse;
+    ctx.beginPath();
+    ctx.arc(0, 0, circleR, 0, Math.PI * 2);
+    ctx.setLineDash([5, 3]);
     ctx.strokeStyle = '#facc15';
-    ctx.lineWidth = 2.4;
-    ctx.fillStyle = 'rgba(250, 204, 21, 0.20)';
+    ctx.lineWidth = 2.8;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.24)';
     ctx.fill();
-  } else if (isHovered) {
-    ctx.strokeStyle = isPlayer ? '#ffffff' : '#fca5a5';
-    ctx.lineWidth = 2.0;
-    ctx.fillStyle = isPlayer ? 'rgba(255, 255, 255, 0.14)' : 'rgba(239, 68, 68, 0.14)';
-    ctx.fill();
+  } else if (isPlayer) {
+    const boxHalf = u.radius + 8;
+    ctx.setLineDash([4, 3]);
+    ctx.strokeStyle = isHovered ? '#fef08a' : 'rgba(56, 189, 248, 0.92)';
+    ctx.lineWidth = isHovered ? 2.2 : 1.7;
+    ctx.strokeRect(-boxHalf, -boxHalf, boxHalf * 2, boxHalf * 2);
+    ctx.setLineDash([]);
+    if (isHovered) {
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.16)';
+      ctx.fillRect(-boxHalf, -boxHalf, boxHalf * 2, boxHalf * 2);
+    }
   } else {
-    ctx.strokeStyle = isPlayer
-      ? (isMaxElite ? 'rgba(250, 204, 21, 0.85)' : 'rgba(56, 189, 248, 0.72)')
-      : 'rgba(239, 68, 68, 0.62)';
+    ctx.beginPath();
+    ctx.arc(0, 0, u.radius + 6, 0, Math.PI * 2);
+    ctx.setLineDash([4, 3]);
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.62)';
     ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.setLineDash([]);
   }
-  ctx.stroke();
-  ctx.setLineDash([]);
   ctx.restore();
 
   // ==================== 1. 전투기 (FIGHTER) ====================
@@ -671,7 +683,6 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
       ctx.restore();
     }
 
-    // 지면 그림자
     ctx.save();
     ctx.scale(1, squashY);
     ctx.translate(10 * (1 - tilt), 12 * (1 - tilt));
@@ -694,7 +705,6 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
       ctx.scale(1, squashY);
       ctx.rotate(u.angle);
 
-      // 애프터버너 불꽃 (화력 Lv.2 파란색 고출력 / Lv.3 황금·백색 플라즈마)
       if (isTop) {
         const baseLen = (u.moving ? 13 : 5) + atkLv * 2.5;
         const flameLen = baseLen + Math.sin(frame * 0.8 + u.id) * 3;
@@ -715,7 +725,6 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
         ctx.fill();
       }
 
-      // 주 기체 실루엣
       ctx.beginPath();
       ctx.moveTo(21, 0);
       ctx.lineTo(5, -3.6); ctx.lineTo(-4, -19); ctx.lineTo(-10, -16);
@@ -729,7 +738,6 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
         ctx.fillStyle = '#0f172a';
         ctx.fill();
       } else {
-        // 방어 Lv.1+ 스텔스 메탈릭 도색
         const wingGrad = ctx.createLinearGradient(0, -19, 0, 19);
         if (isPlayer && defLv >= 1) {
           wingGrad.addColorStop(0, '#0f172a');
@@ -746,7 +754,6 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
         ctx.fill();
         ctx.stroke();
 
-        // 날개 팀 마크
         ctx.fillStyle = teamAccent;
         ctx.beginPath();
         ctx.moveTo(-2, -14.5); ctx.lineTo(-6.5, -13); ctx.lineTo(-4.5, -6.5); ctx.lineTo(-1, -7.5);
@@ -755,7 +762,6 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
         ctx.moveTo(-2, 14.5); ctx.lineTo(-6.5, 13); ctx.lineTo(-4.5, 6.5); ctx.lineTo(-1, 7.5);
         ctx.closePath(); ctx.fill();
 
-        // 화력 Lv.1+ 날개 미사일 포드
         if (atkLv >= 1) {
           ctx.fillStyle = atkLv >= 3 ? '#facc15' : '#f97316';
           ctx.fillRect(-1, -13.5, 8, 2.4);
@@ -765,14 +771,12 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
           ctx.fillRect(6, 11.5, 2.2, 1.6);
         }
 
-        // 화력 Lv.3 날개 끝 플라즈마 포신
         if (atkLv >= 3) {
           ctx.fillStyle = '#38bdf8';
           ctx.fillRect(-4, -19.5, 9, 2.0);
           ctx.fillRect(-4, 17.5, 9, 2.0);
         }
 
-        // 조종석 캐노피
         const canopyGrad = ctx.createRadialGradient(8, -0.8, 0.5, 6.5, 0, 5.5);
         canopyGrad.addColorStop(0, atkLv >= 3 ? '#fef08a' : '#bae6fd');
         canopyGrad.addColorStop(0.5, atkLv >= 3 ? '#f59e0b' : '#0284c7');
@@ -787,7 +791,6 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
           drawMuzzleFlash(16, 5, 6.5 + atkLv * 1.5, atkLv >= 2);
         }
 
-        // 방어 Lv.3 기체 에너지 실드 돔
         if (defLv >= 3) {
           ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
           ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
@@ -826,7 +829,6 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
     const turretH = 5.5 * tilt;
     const recoil = u.fireFlash > 3 ? -2.5 : 0;
 
-    // 지면 그림자
     ctx.save();
     ctx.scale(1, squashY);
     ctx.rotate(u.angle);
@@ -834,7 +836,6 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
     ctx.fillRect(-14, -11, 31, 26);
     ctx.restore();
 
-    // 차체 레이어
     const hullLayers = tilt > 0.1 ? 4 : 1;
     for (let i = 0; i < hullLayers; i++) {
       const yOff = (i / Math.max(1, hullLayers - 1)) * hullH;
@@ -844,12 +845,10 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
       ctx.scale(1, squashY);
       ctx.rotate(u.angle);
 
-      // 무한궤도
       ctx.fillStyle = isTop ? '#1e293b' : '#0f172a';
       ctx.fillRect(-15, -13, 30, 5.8);
       ctx.fillRect(-15, 7.2, 30, 5.8);
 
-      // 방어 Lv.1+ 측면 반응장갑 플레이트
       if (isTop && defLv >= 1) {
         ctx.fillStyle = defLv >= 2 ? '#38bdf8' : '#94a3b8';
         ctx.strokeStyle = '#0f172a';
@@ -860,7 +859,6 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
         ctx.strokeRect(-13, 12.4, 26, 2.4);
       }
 
-      // 방어 Lv.2+ 전면 중장갑 방패(도저 블레이드)
       if (isTop && defLv >= 2) {
         ctx.fillStyle = '#facc15';
         ctx.strokeStyle = '#0f172a';
@@ -869,7 +867,6 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
         ctx.strokeRect(13.2, -11, 3.2, 22);
       }
 
-      // 차체 본체
       ctx.fillStyle = isTop
         ? (isPlayer ? '#475569' : '#7f1d1d')
         : (isPlayer ? '#1e293b' : '#450a0a');
@@ -892,7 +889,6 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
       ctx.restore();
     }
 
-    // 포탑 레이어
     const turretLayers = tilt > 0.1 ? 3 : 1;
     for (let i = 0; i < turretLayers; i++) {
       const yOff = hullH + (i / Math.max(1, turretLayers - 1)) * turretH;
@@ -902,10 +898,8 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
       ctx.scale(1, squashY);
       ctx.rotate(u.angle);
 
-      // 화력 단계별 주포 진화
       if (isTop) {
         if (atkLv >= 2) {
-          // Lv.2~3: 쌍열(2연장) 중화포
           const barrelLen = atkLv >= 3 ? 23 : 20;
           ctx.fillStyle = atkLv >= 3 ? '#1e293b' : '#475569';
           ctx.strokeStyle = '#0f172a';
@@ -916,7 +910,6 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
           ctx.strokeRect(3 + recoil, 1.4, barrelLen, 3.2);
 
           if (atkLv >= 3) {
-            // Lv.3 플라즈마 레일 발광선
             ctx.fillStyle = '#38bdf8';
             ctx.fillRect(6 + recoil, -3.5, barrelLen - 4, 1.1);
             ctx.fillRect(6 + recoil, 2.5, barrelLen - 4, 1.1);
@@ -929,7 +922,6 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
             ctx.fillRect(21.5 + recoil, 1.2, 2.6, 3.6);
           }
         } else {
-          // Lv.0~1: 단포신 (Lv.1은 더 길고 굵은 포신 + 대형 제퇴기)
           const barrelLen = atkLv >= 1 ? 22 : 19;
           const barrelW = atkLv >= 1 ? 4.8 : 4.0;
           ctx.fillStyle = '#475569';
@@ -944,7 +936,6 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
         }
       }
 
-      // 포탑 본체
       ctx.fillStyle = isTop
         ? (isPlayer ? '#1e3a5f' : '#991b1b')
         : (isPlayer ? '#0f172a' : '#450a0a');
@@ -981,7 +972,6 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
       ctx.restore();
     }
 
-    // 방어 Lv.3 전차 외곽 에너지 방어막 링
     if (defLv >= 3) {
       ctx.save();
       ctx.translate(0, -hullH * 0.5);
@@ -999,7 +989,6 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
   // ==================== 3. 보병 (MARINE) ====================
   } else {
     if (tilt > 0.25) {
-      // 3D 시점 보병
       const faceDir = Math.cos(u.angle) >= 0 ? 1 : -1;
       const stride = u.moving ? Math.sin(frame * 0.32 + u.id) * 4.2 : 0;
       const bob = u.moving ? Math.abs(Math.cos(frame * 0.32 + u.id)) * 1.8 : 0;
@@ -1030,14 +1019,12 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
       ctx.fillRect(-4.8, -16.5 - bob, 9.6, 10);
       ctx.strokeRect(-4.8, -16.5 - bob, 9.6, 10);
 
-      // 방어 Lv.1+ 강화 어깨 장갑
       if (defLv >= 1) {
         ctx.fillStyle = defLv >= 2 ? '#facc15' : '#38bdf8';
         ctx.fillRect(-6.8, -16.5 - bob, 2.8, 4.2);
         ctx.fillRect(4.0, -16.5 - bob, 2.8, 4.2);
       }
 
-      // 화력 단계별 소총/레일건
       const gunLen = 13 + atkLv * 2.2;
       const gunX = Math.cos(u.angle) * gunLen;
       const gunY = Math.sin(u.angle) * gunLen * squashY;
@@ -1074,7 +1061,6 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
         drawMuzzleFlash(gunX, -12.5 - bob + gunY, 6.5 + atkLv * 1.6, atkLv >= 2);
       }
 
-      // 방어 Lv.3 개인 에너지 보호막 돔
       if (defLv >= 3) {
         ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
         ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
@@ -1085,7 +1071,6 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
         ctx.stroke();
       }
     } else {
-      // 2D 탑뷰 보병
       ctx.rotate(u.angle);
       ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
       ctx.beginPath();
@@ -1111,7 +1096,6 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
       ctx.fill();
       ctx.stroke();
 
-      // 방어 Lv.1+ 강화 어깨 장갑 패드
       if (defLv >= 1) {
         ctx.fillStyle = defLv >= 2 ? '#facc15' : '#38bdf8';
         ctx.strokeStyle = '#0f172a';
@@ -1122,7 +1106,6 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
         ctx.strokeRect(-3.5, 7.0, 6.0, 2.8);
       }
 
-      // 화력 단계별 총기 진화
       const gunLen = 12.5 + atkLv * 2.4;
       const gunW = 2.4 + atkLv * 0.45;
       ctx.fillStyle = atkLv >= 3 ? '#facc15' : '#0f172a';
@@ -1142,7 +1125,6 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
       ctx.lineWidth = defLv >= 2 ? 1.5 : 1.1;
       ctx.stroke();
 
-      // 방어 Lv.2+ 발광 전술 바이저
       if (defLv >= 2) {
         ctx.fillStyle = '#38bdf8';
         ctx.fillRect(4.2, -2.6, 2.0, 5.2);
@@ -1152,7 +1134,6 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
         drawMuzzleFlash(4 + gunLen, 2.5, 6.8 + atkLv * 1.6, atkLv >= 2);
       }
 
-      // 방어 Lv.3 개인 에너지 보호막 돔
       if (defLv >= 3) {
         ctx.strokeStyle = 'rgba(56, 189, 248, 0.88)';
         ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
@@ -1165,7 +1146,6 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
     }
   }
 
-  // 체력바
   if (u.hp < u.maxHp) {
     const barY = (u.kind === 'fighter') ? (-46 * tilt - 18) : (u.kind === 'marine' && tilt > 0.25 ? -29 : u.radius + 7);
     const r = Math.max(0, u.hp / u.maxHp);
@@ -1272,7 +1252,6 @@ function drawBattle() {
     }
   });
 
-  // 중앙 랜드마크
   const lmPt = project(st.landmark.lat, st.landmark.lng);
   const lmColor = st.landmark.owner === 'player' ? '#0284c7' : (st.landmark.owner === 'enemy' ? '#dc2626' : '#d97706');
   const progRatio = Math.abs(st.landmark.progress) / 100;
@@ -1329,7 +1308,6 @@ function drawBattle() {
   ctx.fillText(lmLabel, 0, -34 * squashY - 10);
   ctx.restore();
 
-  // 양측 사령부
   [st.pBase, st.eBase].forEach(b => {
     if (b.team === 'enemy' && !b.discovered) return;
     const pt = project(b.lat, b.lng);
@@ -1339,14 +1317,12 @@ function drawBattle() {
     drawBaseShape(b, pt, st.frame, b.team === 'player' && st.baseSelected, s, tilt, squashY);
   });
 
-  // 슬림 고층 3D 방어 타워
   st.turrets.forEach(t => {
     if (t.team === 'enemy' && !isPointInVision(t.lat, t.lng)) return;
     const pt = project(t.lat, t.lng);
     drawTurretShape(t, pt, st.frame, s, tilt, squashY);
   });
 
-  // 유닛
   const sortedUnits = [...st.units].sort((a, b) => {
     const airDiff = (a.type === 'air' ? 1 : 0) - (b.type === 'air' ? 1 : 0);
     if (airDiff !== 0) return airDiff;
@@ -1363,7 +1339,6 @@ function drawBattle() {
     drawUnitShape(u, pt, st.frame, isSel, isHov, s, tilt, squashY);
   });
 
-  // 사격 궤적 (화력 업그레이드 시 굵고 밝은 고출력 빔으로 강화)
   st.lasers.forEach(l => {
     if (isPointInVision(l.lat1, l.lng1) || isPointInVision(l.lat2, l.lng2)) {
       const p1 = project(l.lat1, l.lng1);
@@ -1385,7 +1360,6 @@ function drawBattle() {
       ctx.lineWidth = baseW * Math.min(1.8, Math.max(0.7, s));
       ctx.stroke();
 
-      // 화력 Lv.2+ 중심 고출력 백색 빔 코어 추가
       if (isPlayerShot && playerAtkLv >= 2) {
         ctx.beginPath();
         ctx.moveTo(p1.x, p1.y + yOff);

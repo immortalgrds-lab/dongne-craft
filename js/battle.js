@@ -535,8 +535,9 @@ function startBattle(region) {
     document.getElementById('battleUI').classList.remove('hidden');
     document.getElementById('battleRegionName').textContent = region.shortName;
 
-    document.getElementById('minimapWrap')?.classList.remove('hidden');
-    document.getElementById('btnMinimapToggle')?.classList.add('active');
+    // 미니맵은 기본적으로 닫아 두고(필요할 때 버튼으로 열기)
+    document.getElementById('minimapWrap')?.classList.add('hidden');
+    document.getElementById('btnMinimapToggle')?.classList.remove('active');
 
     canvas.style.display = 'block';
     resizeCanvas();
@@ -585,7 +586,8 @@ function startBattle(region) {
       startMultiplayerBattleSync();
     }
 
-    clearTabHighlights();
+    if (typeof activeRosterGroup !== 'undefined') activeRosterGroup = null;
+    if (typeof syncRosterButtonStates === 'function') syncRosterButtonStates();
     updateGuideText(false);
     updateBattleHUD();
 
@@ -1023,7 +1025,10 @@ function battleLoop() {
     const aliveIds = new Set(st.units.map(u => u.id));
     st.selectedUnitIds = st.selectedUnitIds.filter(id => aliveIds.has(id));
     if (st.selectedUnitIds.length !== prevCount) {
-      if (st.selectedUnitIds.length === 0) clearTabHighlights();
+      if (st.selectedUnitIds.length === 0 && typeof activeRosterGroup !== 'undefined') {
+        activeRosterGroup = null;
+        if (typeof syncRosterButtonStates === 'function') syncRosterButtonStates();
+      }
       updateGuideText(false);
     }
   }
@@ -1134,6 +1139,8 @@ function closeResultAndReturn(delayRoomRemove = false) {
   rightDownPt = null;
   rightDragged = false;
   if (typeof touchBoxMode !== 'undefined') touchBoxMode = false;
+  if (typeof activeRosterGroup !== 'undefined') activeRosterGroup = null;
+  if (typeof syncRosterButtonStates === 'function') syncRosterButtonStates();
 
   document.getElementById('retreatConfirmModal')?.classList.add('hidden');
   document.getElementById('resultModal')?.classList.add('hidden');
@@ -1141,12 +1148,9 @@ function closeResultAndReturn(delayRoomRemove = false) {
   document.getElementById('battleUI')?.classList.add('hidden');
   document.getElementById('unitCountHud')?.classList.add('hidden');
   document.getElementById('minimapWrap')?.classList.add('hidden');
-  document.getElementById('unitSelectPanel')?.classList.add('hidden');
   document.getElementById('baseUpgradePanel')?.classList.add('hidden');
   document.getElementById('btnFloatingClear')?.classList.add('hidden');
   document.getElementById('btnMinimapToggle')?.classList.remove('active');
-  document.getElementById('btnUnitMenuToggle')?.classList.remove('active');
-  document.getElementById('btnTouchBox')?.classList.remove('active');
   document.getElementById('skillBtn')?.classList.remove('armed');
   document.getElementById('turretBtn')?.classList.remove('armed');
 
@@ -1155,6 +1159,10 @@ function closeResultAndReturn(delayRoomRemove = false) {
   const hint = document.getElementById('lobbyHint');
   if (hint) hint.textContent = '📡 광역 지역을 터치해 세부 시·군·구를 선택하세요';
   canvas.style.display = 'none';
+
+  if (typeof userRequestedWindowMode !== 'undefined' && !userRequestedWindowMode && typeof enterFullscreenSilent === 'function') {
+    setTimeout(() => enterFullscreenSilent(), 100);
+  }
 
   map.stop();
   map.dragPan.enable();
