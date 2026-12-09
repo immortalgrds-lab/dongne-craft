@@ -275,6 +275,11 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
   font-weight: 900;
   cursor: pointer;
 }
+.fullscreen-btn.is-windowed {
+  background: linear-gradient(135deg, #1e293b, #334155);
+  border-color: #facc15;
+  color: #fef08a;
+}
 
 .fullscreen-btn.intro-center {
   position: fixed;
@@ -730,7 +735,6 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.65);
   backdrop-filter: blur(6px);
 }
-/* 미니맵이 숨겨져 있을 때는 좌측 하단 버튼 바로 위로 내려옴 */
 .minimap-wrap.hidden + .base-upgrade-panel {
   bottom: 52px;
 }
@@ -783,37 +787,57 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
 .upg-btn.completed .cost { color: #6ee7b7; }
 .upg-btn.disabled:not(.upgrading):not(.completed) { opacity: 0.45; border-color: #475569; cursor: not-allowed; }
 
-.unit-select-panel {
+/* 좌측 하단 상시 오픈 부대 선택 스트립 (미니맵/선택해제/박스선택 퀵바) */
+.unit-quick-strip {
   position: absolute;
   bottom: 52px;
-  left: 152px;
-  width: min(290px, 42vw);
-  z-index: 1050;
-  background: rgba(15, 23, 42, 0.92);
-  border: 1.5px solid rgba(56, 189, 248, 0.85);
-  border-radius: 12px;
-  padding: 8px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
-  backdrop-filter: blur(6px);
+  left: 10px;
+  z-index: 1020;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  max-width: min(430px, 56vw);
+  pointer-events: auto;
 }
-.panel-header { font-size: 12px; font-weight: bold; color: #7dd3fc; margin-bottom: 6px; padding-left: 2px; }
-.unit-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
-.tab-btn {
-  background: rgba(30, 41, 59, 0.88);
-  border: 1.5px solid #475569;
-  color: #e2e8f0;
-  padding: 8px 4px;
-  border-radius: 8px;
-  font-size: 13px;
-  font-weight: bold;
-  cursor: pointer;
-  text-align: center;
+.minimap-wrap:not(.hidden) ~ .unit-quick-strip,
+.base-upgrade-panel:not(.hidden) ~ .unit-quick-strip {
+  bottom: 198px;
 }
-.tab-btn.active { background: #0284c7; border-color: #7dd3fc; color: #fff; }
-.box-btn { grid-column: span 2; padding: 8px 6px; font-size: 13px; border-color: #38bdf8; color: #bae6fd; }
-.box-btn.active { background: #16a34a; border-color: #86efac; color: #fff; }
-.clear-btn { grid-column: span 2; padding: 8px 6px; font-size: 13px; background: rgba(127, 29, 29, 0.88); border-color: #f87171; color: #fecaca; }
+.minimap-wrap:not(.hidden) ~ .base-upgrade-panel:not(.hidden) ~ .unit-quick-strip {
+  bottom: 296px;
+}
 
+.roster-btn {
+  background: rgba(15, 23, 42, 0.88);
+  border: 1.5px solid #475569;
+  color: #cbd5e1;
+  padding: 6px 10px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+/* 선택된 상태: 밝은 에메랄드/시안 강조 */
+.roster-btn.selected {
+  background: linear-gradient(135deg, #0284c7, #059669);
+  border: 2px solid #fef08a;
+  color: #ffffff;
+  box-shadow: 0 0 12px rgba(52, 211, 153, 0.85);
+  transform: translateY(-1px);
+}
+.roster-btn.box-btn.selected {
+  background: linear-gradient(135deg, #16a34a, #0d9488);
+  border-color: #fef08a;
+  color: #ffffff;
+}
+.roster-btn.clear-btn {
+  background: rgba(127, 29, 29, 0.9);
+  border: 1.5px solid #f87171;
+  color: #fecaca;
+}
+
+/* 좌측 하단 바닥 미니맵 토글 버튼 */
 .quick-tools {
   position: absolute;
   bottom: 10px;
@@ -824,10 +848,10 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
   align-items: center;
 }
 .quick-btn {
-  background: rgba(15, 23, 42, 0.84);
+  background: rgba(15, 23, 42, 0.86);
   border: 1.5px solid rgba(56, 189, 248, 0.85);
   color: #e0f2fe;
-  padding: 8px 12px;
+  padding: 8px 13px;
   border-radius: 20px;
   font-size: 13px;
   font-weight: bold;
@@ -835,8 +859,11 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
   backdrop-filter: blur(4px);
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.4);
 }
-.quick-btn.active { background: rgba(2, 132, 199, 0.92); border-color: #fef08a; color: #fff; }
-.quick-clear { background: rgba(153, 27, 27, 0.9); border-color: #f87171; color: #fecaca; }
+.quick-btn.active {
+  background: rgba(2, 132, 199, 0.94);
+  border-color: #fef08a;
+  color: #fff;
+}
 
 .command-dock {
   position: absolute;
@@ -878,9 +905,13 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
 @media (max-height: 520px) {
   .minimap-wrap { bottom: 44px; left: 8px; }
   #minimapCanvas { width: 96px; height: 96px; }
-  .base-upgrade-panel { bottom: 154px; left: 8px; width: 212px; padding: 5px 6px; }
+  .base-upgrade-panel { bottom: 148px; left: 8px; width: 212px; padding: 5px 6px; }
   .minimap-wrap.hidden + .base-upgrade-panel { bottom: 44px; }
-  .unit-select-panel { left: 114px; bottom: 44px; width: min(250px, 40vw); }
+  .unit-quick-strip { bottom: 44px; left: 8px; gap: 4px; }
+  .minimap-wrap:not(.hidden) ~ .unit-quick-strip { bottom: 146px; }
+  .base-upgrade-panel:not(.hidden) ~ .unit-quick-strip { bottom: 138px; }
+  .minimap-wrap:not(.hidden) ~ .base-upgrade-panel:not(.hidden) ~ .unit-quick-strip { bottom: 236px; }
+  .roster-btn { padding: 5px 8px; font-size: 11px; }
   .command-dock { grid-template-columns: repeat(5, minmax(56px, 74px)); gap: 4px; padding: 4px; bottom: 6px; right: 8px; }
   .prod-btn { padding: 7px 2px; font-size: 12px; }
   .quick-tools { bottom: 6px; left: 8px; }

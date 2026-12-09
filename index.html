@@ -162,22 +162,18 @@
         </div>
       </div>
 
-      <div id="unitSelectPanel" class="unit-select-panel hidden">
-        <div class="panel-header">🎯 부대 선택</div>
-        <div class="unit-tabs">
-          <button id="tab-all" class="tab-btn" onclick="selectGroup('all', this)">전체</button>
-          <button id="tab-marine" class="tab-btn" onclick="selectGroup('marine', this)">보병</button>
-          <button id="tab-tank" class="tab-btn" onclick="selectGroup('tank', this)">탱크</button>
-          <button id="tab-fighter" class="tab-btn" onclick="selectGroup('fighter', this)">전투기</button>
-          <button id="btnTouchBox" class="tab-btn box-btn" onclick="toggleTouchBoxMode()">📦 박스선택</button>
-          <button id="btnClearSel" class="tab-btn clear-btn" onclick="clearSelection()">✕ 선택해제</button>
-        </div>
+      <!-- 좌측 하단 상시 오픈 부대 선택 바 (토글 선택 / 선택해제 / 박스선택) -->
+      <div id="unitQuickStrip" class="unit-quick-strip">
+        <button id="tab-all" class="roster-btn" onclick="toggleRosterGroup('all', this)">전체</button>
+        <button id="tab-marine" class="roster-btn" onclick="toggleRosterGroup('marine', this)">보병</button>
+        <button id="tab-tank" class="roster-btn" onclick="toggleRosterGroup('tank', this)">탱크</button>
+        <button id="tab-fighter" class="roster-btn" onclick="toggleRosterGroup('fighter', this)">전투기</button>
+        <button id="btnTouchBox" class="roster-btn box-btn" onclick="toggleTouchBoxMode()">📦 박스</button>
+        <button id="btnFloatingClear" class="roster-btn clear-btn hidden" onclick="clearSelection()">✕ 해제</button>
       </div>
 
       <div class="quick-tools">
         <button id="btnMinimapToggle" class="quick-btn" onclick="toggleMinimap()">📡 미니맵</button>
-        <button id="btnFloatingClear" class="quick-btn quick-clear hidden" onclick="clearSelection()">✕ 선택해제</button>
-        <button id="btnUnitMenuToggle" class="quick-btn" onclick="toggleUnitSelectMenu()">🎯 부대</button>
       </div>
 
       <div class="command-dock">
@@ -296,11 +292,33 @@
 
   <script>
     let introDocked = false;
+    let userRequestedWindowMode = false;
+    let wakeLockSentinel = null;
+
+    async function requestScreenWakeLock() {
+      try {
+        if ('wakeLock' in navigator && !wakeLockSentinel) {
+          wakeLockSentinel = await navigator.wakeLock.request('screen');
+          wakeLockSentinel.addEventListener('release', () => {
+            wakeLockSentinel = null;
+          });
+        }
+      } catch (e) {}
+    }
+
+    function enterFullscreenSilent() {
+      const target = document.getElementById('gameViewport') || document.documentElement;
+      if (!document.fullscreenElement && target && target.requestFullscreen) {
+        target.requestFullscreen().catch(() => {});
+      }
+    }
 
     function updateFullscreenButtonLabel() {
       const btn = document.getElementById('fullscreenBtn');
       if (!btn) return;
-      btn.textContent = document.fullscreenElement ? '↙ 창모드' : '⛶ 전체화면';
+      const isFull = !!document.fullscreenElement;
+      btn.textContent = isFull ? '↙ 창모드' : '⛶ 전체화면';
+      btn.classList.toggle('is-windowed', isFull);
     }
 
     function dockFullscreenButtonToTopBar() {
@@ -339,11 +357,16 @@
     function toggleFullscreenMode() {
       const target = document.getElementById('gameViewport') || document.documentElement;
       if (!document.fullscreenElement) {
+        userRequestedWindowMode = false;
+        requestScreenWakeLock();
         if (target.requestFullscreen) {
           target.requestFullscreen().catch(() => {});
         }
-      } else if (document.exitFullscreen) {
-        document.exitFullscreen().catch(() => {});
+      } else {
+        userRequestedWindowMode = true;
+        if (document.exitFullscreen) {
+          document.exitFullscreen().catch(() => {});
+        }
       }
     }
 
@@ -352,7 +375,38 @@
       toggleFullscreenMode();
     }
 
-    document.addEventListener('fullscreenchange', updateFullscreenButtonLabel);
+    document.addEventListener('fullscreenchange', () => {
+      updateFullscreenButtonLabel();
+      // 사용자가 창모드를 직접 누른 것이 아닌데 전체화면이 풀렸다면 다시 전체화면 유지 시도
+      if (!document.fullscreenElement && !userRequestedWindowMode && introDocked) {
+        setTimeout(() => {
+          if (!document.fullscreenElement && !userRequestedWindowMode) {
+            enterFullscreenSilent();
+          }
+        }, 120);
+      }
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        requestScreenWakeLock();
+        if (!userRequestedWindowMode && introDocked && !document.fullscreenElement) {
+          enterFullscreenSilent();
+        }
+      }
+    });
+
+    window.addEventListener('focus', () => {
+      requestScreenWakeLock();
+      if (!userRequestedWindowMode && introDocked && !document.fullscreenElement) {
+        enterFullscreenSilent();
+      }
+    });
+
+    window.addEventListener('load', () => {
+      requestScreenWakeLock();
+      updateFullscreenButtonLabel();
+    });
   </script>
 </body>
 </html>
