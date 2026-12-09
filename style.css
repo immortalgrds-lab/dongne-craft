@@ -116,7 +116,6 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
   100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); transform: scale(1); }
 }
 
-/* 화면 정중앙 강조 깜빡임 애니메이션 */
 @keyframes centerBlinkPulse {
   0%, 100% {
     transform: translate(-50%, -50%) scale(1.38);
@@ -277,7 +276,6 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
   cursor: pointer;
 }
 
-/* 시작 시 화면 정중앙 강조 깜빡임 상태 */
 .fullscreen-btn.intro-center {
   position: fixed;
   left: 50%;
@@ -291,7 +289,6 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
   animation: centerBlinkPulse 1.05s ease-in-out infinite;
 }
 
-/* 클릭 시 부드럽게 이동하는 트랜지션 상태 */
 .fullscreen-btn.fly-transition {
   position: fixed;
   z-index: 2600;
@@ -719,12 +716,12 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
   text-shadow: 0 1px 2px #000;
 }
 
+/* 사령부 업그레이드 패널: 좌측 사이드(미니맵 오른쪽)에 배치해 중앙 전장 확보 */
 .base-upgrade-panel {
   position: absolute;
-  bottom: 78px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(360px, 52vw);
+  bottom: 54px;
+  left: 164px;
+  width: min(300px, 42vw);
   z-index: 1045;
   background: rgba(15, 23, 42, 0.92);
   border: 1.5px solid #38bdf8;
@@ -733,12 +730,12 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
   backdrop-filter: blur(6px);
 }
-.upg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.upg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .upg-btn {
   background: linear-gradient(135deg, rgba(30, 58, 138, 0.88), rgba(15, 23, 42, 0.94));
   border: 1.5px solid #38bdf8;
   color: #fff;
-  padding: 8px;
+  padding: 7px 6px;
   border-radius: 9px;
   cursor: pointer;
   text-align: center;
@@ -747,12 +744,12 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
   gap: 3px;
 }
 .upg-top-row { display: flex; justify-content: space-between; align-items: center; width: 100%; }
-.upg-title { font-size: 13px; font-weight: 900; }
+.upg-title { font-size: 12px; font-weight: 900; }
 .upg-steps { display: inline-flex; gap: 3px; }
 .upg-pip {
   display: inline-block;
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: rgba(148, 163, 184, 0.35);
   border: 1px solid rgba(255, 255, 255, 0.3);
@@ -778,10 +775,10 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
 .unit-select-panel {
   position: absolute;
   bottom: 54px;
-  left: 168px;
-  width: min(310px, 46vw);
+  left: 164px;
+  width: min(300px, 42vw);
   z-index: 1050;
-  background: rgba(15, 23, 42, 0.9);
+  background: rgba(15, 23, 42, 0.92);
   border: 1.5px solid rgba(56, 189, 248, 0.85);
   border-radius: 12px;
   padding: 8px;
@@ -870,7 +867,8 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
 @media (max-height: 520px) {
   .minimap-wrap { bottom: 48px; }
   #minimapCanvas { width: 112px; height: 112px; }
-  .unit-select-panel { left: 132px; bottom: 48px; }
+  .base-upgrade-panel { left: 130px; bottom: 48px; width: min(250px, 40vw); }
+  .unit-select-panel { left: 130px; bottom: 48px; width: min(250px, 40vw); }
   .command-dock { grid-template-columns: repeat(5, minmax(56px, 74px)); gap: 4px; padding: 4px; bottom: 6px; right: 8px; }
   .prod-btn { padding: 7px 2px; font-size: 12px; }
   .quick-tools { bottom: 6px; left: 8px; }

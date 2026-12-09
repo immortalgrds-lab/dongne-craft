@@ -210,6 +210,18 @@
       </div>
     </div>
 
+    <!-- 후퇴 확인 모달 (브라우저 팝업 대신 사용해 전체화면 유지) -->
+    <div id="retreatConfirmModal" class="result-modal hidden">
+      <div class="result-box">
+        <div class="result-title" style="font-size:20px; color:#facc15;">🏳️ 전투 후퇴</div>
+        <div id="retreatConfirmDesc" class="result-desc">전투에서 후퇴하고 전국 지도로 돌아갈까요?</div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <button class="action-btn btn-offline" style="padding:11px;" onclick="confirmExitBattle()">확인</button>
+          <button class="action-btn btn-empty" style="padding:11px;" onclick="cancelExitBattle()">취소</button>
+        </div>
+      </div>
+    </div>
+
     <!-- 도로 추출 로딩 -->
     <div id="loadingModal" class="loading-modal hidden">
       <div class="spinner"></div>
@@ -297,7 +309,6 @@
       if (!btn || !slot || introDocked) return;
       introDocked = true;
 
-      // 현재 정중앙 좌표 측정 후 fly-transition 시작
       const startRect = btn.getBoundingClientRect();
       btn.classList.remove('intro-center');
       btn.classList.add('fly-transition');
@@ -305,7 +316,6 @@
       btn.style.top = `${startRect.top}px`;
       btn.style.transform = 'translate(0, 0) scale(1)';
 
-      // 우측 상단 슬롯의 목표 좌표 계산
       const slotRect = slot.getBoundingClientRect();
       requestAnimationFrame(() => {
         btn.style.left = `${slotRect.left}px`;
