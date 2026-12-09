@@ -15,6 +15,52 @@ body, html {
   color: #fff;
 }
 
+/* 세로 모드(모바일 세로)일 때 가로 회전 안내 오버레이 표시 및 게임 화면 숨김 */
+.portrait-lock-overlay {
+  display: none;
+}
+
+@media (max-width: 768px) and (orientation: portrait) {
+  .portrait-lock-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    background: radial-gradient(circle at center, #1e293b 0%, #090e1a 100%);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 14px;
+    padding: 28px;
+    text-align: center;
+  }
+  #gameViewport {
+    display: none !important;
+  }
+}
+
+.rotate-icon {
+  font-size: 54px;
+  animation: rotateHint 1.8s ease-in-out infinite;
+}
+@keyframes rotateHint {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-90deg); }
+}
+.rotate-title {
+  font-size: 21px;
+  font-weight: 900;
+  color: #facc15;
+}
+.rotate-desc {
+  font-size: 14px;
+  color: #cbd5e1;
+  line-height: 1.6;
+}
+.rotate-desc b {
+  color: #38bdf8;
+}
+
 /* 가로/와이드 전체 화면 뷰포트 */
 #gameViewport {
   position: relative;
@@ -328,7 +374,62 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
 }
 
-/* 우측: 필터 / 전국 지도 버튼 */
+/* 닉네임 입력창 & 랭킹 모달 */
+.nick-input {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1.5px solid #38bdf8;
+  background: #1e293b;
+  color: #fff;
+  font-size: 15px;
+  font-weight: bold;
+  text-align: center;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.ranking-box {
+  max-width: 380px;
+  width: 90%;
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+}
+.ranking-list {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding-right: 2px;
+}
+.ranking-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: rgba(30, 41, 59, 0.85);
+  border: 1px solid #334155;
+  border-radius: 9px;
+  padding: 8px 12px;
+  font-size: 14px;
+}
+.ranking-row.is-me {
+  background: rgba(2, 132, 199, 0.28);
+  border-color: #38bdf8;
+}
+.ranking-left { display: flex; align-items: center; gap: 8px; font-weight: bold; color: #f8fafc; }
+.ranking-count { font-weight: 900; color: #facc15; }
+.my-ranking-summary {
+  background: #1e293b;
+  border: 1px solid #475569;
+  border-radius: 9px;
+  padding: 8px 12px;
+  font-size: 13px;
+  color: #bae6fd;
+  font-weight: bold;
+}
+
 .filter-btn {
   position: absolute;
   top: 64px;
@@ -410,7 +511,6 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
 }
 
-/* 로비 하단 시트: 가로 화면에서는 중앙 컴팩트 카드 */
 .bottom-sheet {
   position: absolute;
   left: 50%;
@@ -447,62 +547,6 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
 .btn-online { background: #059669; }
 .btn-mine { background: #0284c7; }
 .btn-offline { background: #475569; cursor: pointer; }
-
-/* 닉네임 입력창 & 랭킹 모달 */
-.nick-input {
-  width: 100%;
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 1.5px solid #38bdf8;
-  background: #1e293b;
-  color: #fff;
-  font-size: 15px;
-  font-weight: bold;
-  text-align: center;
-  outline: none;
-  user-select: text;
-  -webkit-user-select: text;
-}
-.ranking-box {
-  max-width: 380px;
-  width: 90%;
-  max-height: 82vh;
-  display: flex;
-  flex-direction: column;
-}
-.ranking-list {
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-bottom: 10px;
-  padding-right: 2px;
-}
-.ranking-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  background: rgba(30, 41, 59, 0.85);
-  border: 1px solid #334155;
-  border-radius: 9px;
-  padding: 8px 12px;
-  font-size: 14px;
-}
-.ranking-row.is-me {
-  background: rgba(2, 132, 199, 0.28);
-  border-color: #38bdf8;
-}
-.ranking-left { display: flex; align-items: center; gap: 8px; font-weight: bold; color: #f8fafc; }
-.ranking-count { font-weight: 900; color: #facc15; }
-.my-ranking-summary {
-  background: #1e293b;
-  border: 1px solid #475569;
-  border-radius: 9px;
-  padding: 8px 12px;
-  font-size: 13px;
-  color: #bae6fd;
-  font-weight: bold;
-}
 
 /* ========== 전투 화면 (가로 와이드 · 양손 동시 조작 레이아웃) ========== */
 .battle-top {
@@ -599,7 +643,6 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
 .battle-toast.toast-red { border-color: #f87171; color: #fecaca; box-shadow: 0 4px 18px rgba(239, 68, 68, 0.55); }
 .battle-toast.toast-green { border-color: #34d399; color: #a7f3d0; box-shadow: 0 4px 18px rgba(52, 211, 153, 0.5); }
 
-/* 우측 상단 줌 컨트롤 */
 .zoom-controls {
   position: absolute;
   top: 54px;
@@ -628,7 +671,6 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
 .zoom-btn-3d { font-size: 15px; letter-spacing: -0.5px; }
 .zoom-btn.active { background: rgba(2, 132, 199, 0.88); border-color: #7dd3fc; }
 
-/* 좌측 하단 (왼손 영역): 미니맵 */
 .minimap-wrap {
   position: absolute;
   bottom: 54px;
@@ -658,7 +700,6 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
   text-shadow: 0 1px 2px #000;
 }
 
-/* 중앙 하단: 사령부 업그레이드 패널 */
 .base-upgrade-panel {
   position: absolute;
   bottom: 78px;
@@ -715,7 +756,6 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
 .upg-btn.completed .cost { color: #6ee7b7; }
 .upg-btn.disabled:not(.upgrading):not(.completed) { opacity: 0.45; border-color: #475569; cursor: not-allowed; }
 
-/* 좌측 하단 위 (왼손 영역): 부대 선택 패널 */
 .unit-select-panel {
   position: absolute;
   bottom: 54px;
@@ -747,7 +787,6 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
 .box-btn.active { background: #16a34a; border-color: #86efac; color: #fff; }
 .clear-btn { grid-column: span 2; padding: 8px 6px; font-size: 13px; background: rgba(127, 29, 29, 0.88); border-color: #f87171; color: #fecaca; }
 
-/* 좌측 하단 (왼손 영역): 미니맵/부대/선택해제 퀵 버튼 */
 .quick-tools {
   position: absolute;
   bottom: 10px;
@@ -772,7 +811,6 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
 .quick-btn.active { background: rgba(2, 132, 199, 0.92); border-color: #fef08a; color: #fff; }
 .quick-clear { background: rgba(153, 27, 27, 0.9); border-color: #f87171; color: #fecaca; }
 
-/* 우측 하단 (오른손 영역): 유닛 생산 · 포탑 · 공습 독 */
 .command-dock {
   position: absolute;
   bottom: 10px;
@@ -810,7 +848,6 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
 .skill-btn.armed { background: rgba(239, 68, 68, 0.96); border-color: #fef08a; box-shadow: 0 0 14px rgba(239, 68, 68, 0.95); }
 .prod-btn.disabled { opacity: 0.4; border-color: #475569; cursor: not-allowed; }
 
-/* ========== 스마트폰 가로 모드(높이가 낮은 화면) 컴팩트 최적화 ========== */
 @media (max-height: 520px) {
   .minimap-wrap { bottom: 48px; }
   #minimapCanvas { width: 112px; height: 112px; }

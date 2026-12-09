@@ -2,7 +2,10 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#090e1a" />
   <title>동네 크래프트 - 3D 벡터맵 도로 RTS</title>
   <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
@@ -10,7 +13,14 @@
 </head>
 <body oncontextmenu="return false;">
 
-  <!-- 9:16 모바일 비율 게임 뷰포트 -->
+  <!-- 세로 화면일 때 표시되는 가로 회전 안내 오버레이 -->
+  <div id="portraitLockOverlay" class="portrait-lock-overlay">
+    <div class="rotate-icon">🔄📱</div>
+    <div class="rotate-title">가로 화면 전용 게임입니다</div>
+    <div class="rotate-desc">스마트폰을 <b>가로</b>로 돌려주세요.<br>넓은 전장 시야와 양손 조작으로 전환됩니다.</div>
+  </div>
+
+  <!-- 가로 와이드 게임 뷰포트 -->
   <div id="gameViewport">
 
     <!-- ==================== 로비 UI ==================== -->
