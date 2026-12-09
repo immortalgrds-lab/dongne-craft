@@ -281,6 +281,12 @@
   <script src="js/battle.js"></script>
 
   <script>
+    function updateFullscreenButtonLabel() {
+      const btn = document.getElementById('fullscreenBtn');
+      if (!btn) return;
+      btn.textContent = document.fullscreenElement ? '↙ 창모드' : '⛶ 전체화면';
+    }
+
     function toggleFullscreenMode() {
       const target = document.getElementById('gameViewport') || document.documentElement;
       if (!document.fullscreenElement) {
@@ -291,6 +297,8 @@
         document.exitFullscreen().catch(() => {});
       }
     }
+
+    document.addEventListener('fullscreenchange', updateFullscreenButtonLabel);
   </script>
 </body>
 </html>
