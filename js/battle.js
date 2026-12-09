@@ -535,7 +535,6 @@ function startBattle(region) {
     document.getElementById('battleUI').classList.remove('hidden');
     document.getElementById('battleRegionName').textContent = region.shortName;
 
-    // 가로 화면 여유 공간 활용: 미니맵 기본 열림
     document.getElementById('minimapWrap')?.classList.remove('hidden');
     document.getElementById('btnMinimapToggle')?.classList.add('active');
 
@@ -599,7 +598,6 @@ function startBattle(region) {
       showBattleToast(`⚔️ ${region.shortName} 전장 입장 (🤖 AI 수비대)`, 'yellow');
     }
 
-    // 아군 본진과 중앙 랜드마크가 한눈에 들어오도록 와이드 시야 설정
     const startCamLat = pBase.lat * 0.65 + lNode.lat * 0.35;
     const startCamLng = pBase.lng * 0.65 + lNode.lng * 0.35;
     is3DView = false;
@@ -1094,16 +1092,28 @@ function finishBattle(isWin, customDesc = null) {
 
 function exitBattle() {
   const isPvp = (typeof mpState !== 'undefined' && mpState.active);
-  const msg = isPvp
-    ? '전투에서 후퇴하면 상대방에게 부전승이 주어집니다. 정말 후퇴할까요?'
-    : '전투에서 후퇴하고 전국 지도로 돌아갈까요?';
-
-  if (confirm(msg)) {
-    if (isPvp && battleState && !battleState.ended && typeof forfeitPvpBattle === 'function') {
-      forfeitPvpBattle();
-    }
-    closeResultAndReturn(isPvp);
+  const descEl = document.getElementById('retreatConfirmDesc');
+  if (descEl) {
+    descEl.textContent = isPvp
+      ? '전투에서 후퇴하면 상대방에게 부전승이 주어집니다. 정말 후퇴할까요?'
+      : '전투에서 후퇴하고 전국 지도로 돌아갈까요?';
   }
+  document.getElementById('retreatConfirmModal')?.classList.remove('hidden');
+}
+
+function cancelExitBattle() {
+  playSfx('click');
+  document.getElementById('retreatConfirmModal')?.classList.add('hidden');
+}
+
+function confirmExitBattle() {
+  playSfx('click');
+  document.getElementById('retreatConfirmModal')?.classList.add('hidden');
+  const isPvp = (typeof mpState !== 'undefined' && mpState.active);
+  if (isPvp && battleState && !battleState.ended && typeof forfeitPvpBattle === 'function') {
+    forfeitPvpBattle();
+  }
+  closeResultAndReturn(isPvp);
 }
 
 function closeResultAndReturn(delayRoomRemove = false) {
@@ -1125,6 +1135,7 @@ function closeResultAndReturn(delayRoomRemove = false) {
   rightDragged = false;
   if (typeof touchBoxMode !== 'undefined') touchBoxMode = false;
 
+  document.getElementById('retreatConfirmModal')?.classList.add('hidden');
   document.getElementById('resultModal')?.classList.add('hidden');
   document.getElementById('loadingModal')?.classList.add('hidden');
   document.getElementById('battleUI')?.classList.add('hidden');
