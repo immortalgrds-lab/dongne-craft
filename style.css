@@ -689,7 +689,7 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
 
 .minimap-wrap {
   position: absolute;
-  bottom: 54px;
+  bottom: 52px;
   left: 10px;
   z-index: 1050;
   background: rgba(15, 23, 42, 0.88);
@@ -700,8 +700,8 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
 }
 #minimapCanvas {
   display: block;
-  width: 144px;
-  height: 144px;
+  width: 132px;
+  height: 132px;
   border-radius: 7px;
   cursor: crosshair;
 }
@@ -716,49 +716,60 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
   text-shadow: 0 1px 2px #000;
 }
 
-/* 사령부 업그레이드 패널: 좌측 사이드(미니맵 오른쪽)에 배치해 중앙 전장 확보 */
+/* 사령부 업그레이드 패널: 좌측 사이드 미니맵 바로 위에 배치 */
 .base-upgrade-panel {
   position: absolute;
-  bottom: 54px;
-  left: 164px;
-  width: min(300px, 42vw);
+  bottom: 200px;
+  left: 10px;
+  width: 226px;
   z-index: 1045;
-  background: rgba(15, 23, 42, 0.92);
+  background: rgba(15, 23, 42, 0.93);
   border: 1.5px solid #38bdf8;
-  border-radius: 12px;
-  padding: 8px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
+  border-radius: 11px;
+  padding: 6px 7px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.65);
   backdrop-filter: blur(6px);
 }
-.upg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+/* 미니맵이 숨겨져 있을 때는 좌측 하단 버튼 바로 위로 내려옴 */
+.minimap-wrap.hidden + .base-upgrade-panel {
+  bottom: 52px;
+}
+.base-upgrade-panel .panel-header {
+  font-size: 11px;
+  margin-bottom: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.upg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
 .upg-btn {
   background: linear-gradient(135deg, rgba(30, 58, 138, 0.88), rgba(15, 23, 42, 0.94));
   border: 1.5px solid #38bdf8;
   color: #fff;
-  padding: 7px 6px;
-  border-radius: 9px;
+  padding: 6px 5px;
+  border-radius: 8px;
   cursor: pointer;
   text-align: center;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
 }
 .upg-top-row { display: flex; justify-content: space-between; align-items: center; width: 100%; }
-.upg-title { font-size: 12px; font-weight: 900; }
-.upg-steps { display: inline-flex; gap: 3px; }
+.upg-title { font-size: 11px; font-weight: 900; }
+.upg-steps { display: inline-flex; gap: 2px; }
 .upg-pip {
   display: inline-block;
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
   background: rgba(148, 163, 184, 0.35);
   border: 1px solid rgba(255, 255, 255, 0.3);
 }
 .upg-pip.done { background: #facc15; border-color: #fef08a; box-shadow: 0 0 6px rgba(250, 204, 21, 0.85); }
-.upg-btn .cost { display: block; font-size: 11px; color: #facc15; font-weight: bold; }
+.upg-btn .cost { display: block; font-size: 10px; color: #facc15; font-weight: bold; }
 .upg-progress-wrap {
   width: 100%;
-  height: 6px;
+  height: 5px;
   background: rgba(15, 23, 42, 0.9);
   border: 1px solid rgba(148, 163, 184, 0.5);
   border-radius: 99px;
@@ -774,9 +785,9 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
 
 .unit-select-panel {
   position: absolute;
-  bottom: 54px;
-  left: 164px;
-  width: min(300px, 42vw);
+  bottom: 52px;
+  left: 152px;
+  width: min(290px, 42vw);
   z-index: 1050;
   background: rgba(15, 23, 42, 0.92);
   border: 1.5px solid rgba(56, 189, 248, 0.85);
@@ -865,10 +876,11 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
 .prod-btn.disabled { opacity: 0.4; border-color: #475569; cursor: not-allowed; }
 
 @media (max-height: 520px) {
-  .minimap-wrap { bottom: 48px; }
-  #minimapCanvas { width: 112px; height: 112px; }
-  .base-upgrade-panel { left: 130px; bottom: 48px; width: min(250px, 40vw); }
-  .unit-select-panel { left: 130px; bottom: 48px; width: min(250px, 40vw); }
+  .minimap-wrap { bottom: 44px; left: 8px; }
+  #minimapCanvas { width: 96px; height: 96px; }
+  .base-upgrade-panel { bottom: 154px; left: 8px; width: 212px; padding: 5px 6px; }
+  .minimap-wrap.hidden + .base-upgrade-panel { bottom: 44px; }
+  .unit-select-panel { left: 114px; bottom: 44px; width: min(250px, 40vw); }
   .command-dock { grid-template-columns: repeat(5, minmax(56px, 74px)); gap: 4px; padding: 4px; bottom: 6px; right: 8px; }
   .prod-btn { padding: 7px 2px; font-size: 12px; }
   .quick-tools { bottom: 6px; left: 8px; }
