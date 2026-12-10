@@ -1,5 +1,5 @@
 // =========================================================
-// PC 마우스 + 모바일 양손 동시 터치 조작 (본진 선택 최우선 + 선택 중 이동 우선 + 세로 부대 토글)
+// PC 마우스 + 모바일 양손 동시 터치 조작 (목적지 최단 거리 이동 + 유닛 생성/선택 고유 사운드)
 // =========================================================
 
 const mapEl = document.getElementById('map');
@@ -29,7 +29,7 @@ const CURSOR_CLASSES = [
 let currentCursor = '';
 let lastMousePt = null;
 
-let activeRosterGroup = null; // 'all' | 'marine' | 'tank' | 'fighter' | null
+let activeRosterGroup = null;
 let touchBoxMode = false;
 let touchState = null;
 let lastTouchTime = 0;
@@ -38,6 +38,20 @@ let toastTimer = null;
 
 function isPvpGuest() {
   return typeof mpState !== 'undefined' && mpState.active && mpState.role === 'guest';
+}
+
+// 선택된 유닛(단일·부대·박스·전체)의 고유 선택 사운드 재생
+function playUnitSelectSfx(unitIds) {
+  if (!Array.isArray(unitIds) || unitIds.length === 0 || !battleState) {
+    playSfx('select');
+    return;
+  }
+  const selected = battleState.units.filter(u => unitIds.includes(u.id));
+  if (selected.length === 0) {
+    playSfx('select');
+    return;
+  }
+  playSfx(`select_${selected[0].kind}`);
 }
 
 function setMapCursor(cls) {
@@ -66,8 +80,7 @@ function showBattleToast(msg, tone = 'yellow') {
 }
 
 function syncRosterButtonStates() {
-  const groups = ['all', 'marine', 'tank', 'fighter'];
-  groups.forEach((g) => {
+  ['all', 'marine', 'tank', 'fighter'].forEach((g) => {
     const btn = document.getElementById(`tab-${g}`);
     if (btn) btn.classList.toggle('selected', activeRosterGroup === g);
   });
@@ -118,31 +131,11 @@ function updateCursor(pt) {
     setMapCursor(isPanningMap ? 'cursor-panning' : 'cursor-pan');
     return;
   }
-
-  if (!battleState || battleState.ended) {
-    setMapCursor('cursor-pan');
-    return;
-  }
-
-  if (isPanningMap) {
-    setMapCursor('cursor-panning');
-    return;
-  }
-
-  if (battleState.airstrikeArmed) {
-    setMapCursor('cursor-airstrike');
-    return;
-  }
-
-  if (battleState.turretArmed) {
-    setMapCursor('cursor-turret');
-    return;
-  }
-
-  if (touchBoxMode || (dragBox && dragBox.active)) {
-    setMapCursor('cursor-box');
-    return;
-  }
+  if (!battleState || battleState.ended) { setMapCursor('cursor-pan'); return; }
+  if (isPanningMap) { setMapCursor('cursor-panning'); return; }
+  if (battleState.airstrikeArmed) { setMapCursor('cursor-airstrike'); return; }
+  if (battleState.turretArmed) { setMapCursor('cursor-turret'); return; }
+  if (touchBoxMode || (dragBox && dragBox.active)) { setMapCursor('cursor-box'); return; }
 
   const hasUnitsSelected = battleState.selectedUnitIds.length > 0;
   const s = getZoomScale();
@@ -154,35 +147,27 @@ function updateCursor(pt) {
       setMapCursor('cursor-select');
       return;
     }
-
     if (hasUnitsSelected) {
       for (const u of battleState.units) {
-        if (u.team !== 'enemy') continue;
-        if (!isPointInVision(u.lat, u.lng)) continue;
+        if (u.team !== 'enemy' || !isPointInVision(u.lat, u.lng)) continue;
         if (getUnitHitDist(u, lastMousePt.x, lastMousePt.y) <= unitHitR) {
           hoveredUnitId = u.id;
           setMapCursor('cursor-attack');
           return;
         }
       }
-      if (battleState.eBase.discovered) {
-        if (getBaseHitDist(battleState.eBase, lastMousePt.x, lastMousePt.y) <= baseHitR) {
-          setMapCursor('cursor-attack');
-          return;
-        }
+      if (battleState.eBase.discovered && getBaseHitDist(battleState.eBase, lastMousePt.x, lastMousePt.y) <= baseHitR) {
+        setMapCursor('cursor-attack');
+        return;
       }
     }
-
     if (!hasUnitsSelected && !battleState.baseSelected) {
       let bestPlayer = null;
       let bestDist = unitHitR;
       for (const u of battleState.units) {
         if (u.team !== 'player') continue;
         const d = getUnitHitDist(u, lastMousePt.x, lastMousePt.y);
-        if (d <= bestDist) {
-          bestDist = d;
-          bestPlayer = u;
-        }
+        if (d <= bestDist) { bestDist = d; bestPlayer = u; }
       }
       if (bestPlayer) {
         hoveredUnitId = bestPlayer.id;
@@ -192,16 +177,8 @@ function updateCursor(pt) {
     }
   }
 
-  if (battleState.baseSelected) {
-    setMapCursor('cursor-rally');
-    return;
-  }
-
-  if (hasUnitsSelected) {
-    setMapCursor('cursor-move');
-    return;
-  }
-
+  if (battleState.baseSelected) { setMapCursor('cursor-rally'); return; }
+  if (hasUnitsSelected) { setMapCursor('cursor-move'); return; }
   setMapCursor('cursor-select');
 }
 
@@ -213,9 +190,7 @@ function toggleTouchBoxMode() {
   document.getElementById('skillBtn')?.classList.remove('armed');
 
   touchBoxMode = !touchBoxMode;
-  if (touchBoxMode) {
-    activeRosterGroup = null;
-  }
+  if (touchBoxMode) activeRosterGroup = null;
   syncRosterButtonStates();
   playSfx('click');
   updateGuideText();
@@ -240,7 +215,6 @@ function clearSelection() {
 
 function updateGuideText(showToast = true) {
   if (!battleState) return;
-
   const hasSelection = battleState.baseSelected ||
     battleState.selectedUnitIds.length > 0 ||
     battleState.airstrikeArmed ||
@@ -279,9 +253,10 @@ function minimapToLatLng(mx, my) {
   const minLng = vb[0][0], minLat = vb[0][1];
   const maxLng = vb[1][0], maxLat = vb[1][1];
   const w = minimapCanvas.width, h = minimapCanvas.height;
-  const lng = minLng + (mx / w) * (maxLng - minLng);
-  const lat = maxLat - (my / h) * (maxLat - minLat);
-  return { lat, lng };
+  return {
+    lat: maxLat - (my / h) * (maxLat - minLat),
+    lng: minLng + (mx / w) * (maxLng - minLng)
+  };
 }
 
 function latLngToMinimap(lat, lng) {
@@ -333,9 +308,7 @@ minimapCanvas.addEventListener('touchmove', (e) => {
 
 minimapCanvas.addEventListener('touchend', (e) => {
   e.stopPropagation();
-  if (e.targetTouches.length === 0) {
-    minimapDragging = false;
-  }
+  if (e.targetTouches.length === 0) minimapDragging = false;
 });
 
 minimapCanvas.addEventListener('contextmenu', (e) => {
@@ -354,19 +327,14 @@ minimapCanvas.addEventListener('contextmenu', (e) => {
   );
   if (selectedUnits.length === 0) return;
 
-  const snap = findNearestPointOnRoad(battleState.roadGraph, lat, lng);
   if (isPvpGuest()) {
-    sendGuestCommand({ type: 'MOVE', unitIds: selectedUnits.map(u => u.id), lat: snap.lat, lng: snap.lng });
+    sendGuestCommand({ type: 'MOVE', unitIds: selectedUnits.map(u => u.id), lat, lng });
   } else {
-    selectedUnits.forEach(u => {
-      u.attackTargetId = null;
-      u.lastChaseNodeId = null;
-      u.forceMove = true;
-    });
-    assignGroupRoadTarget(selectedUnits, snap.lat, snap.lng);
+    selectedUnits.forEach(u => { u.attackTargetId = null; u.lastChaseNodeId = null; u.forceMove = true; });
+    assignGroupRoadTarget(selectedUnits, lat, lng);
   }
   playSfx('move');
-  battleState.effects.push({ lat: snap.lat, lng: snap.lng, color: '#22c55e', r: 5, maxR: 28, alpha: 1 });
+  battleState.effects.push({ lat, lng, color: '#22c55e', r: 5, maxR: 28, alpha: 1 });
 });
 
 function applyDragBoxSelection(box) {
@@ -385,9 +353,7 @@ function applyDragBoxSelection(box) {
     const offY = getUnitVisualOffsetY(u, s, tilt);
     const inGround = (pt.x >= minX && pt.x <= maxX && pt.y >= minY && pt.y <= maxY);
     const inVisual = (pt.x >= minX && pt.x <= maxX && (pt.y + offY) >= minY && (pt.y + offY) <= maxY);
-    if (inGround || inVisual) {
-      selected.push(u.id);
-    }
+    if (inGround || inVisual) selected.push(u.id);
   }
 
   if (selected.length > 0) {
@@ -395,7 +361,7 @@ function applyDragBoxSelection(box) {
     battleState.selectedUnitIds = selected;
     activeRosterGroup = null;
     syncRosterButtonStates();
-    playSfx('select');
+    playUnitSelectSfx(selected);
   } else {
     const bPt = project(battleState.pBase.lat, battleState.pBase.lng);
     const bHalf = 36 * s;
@@ -417,15 +383,10 @@ function applyDragBoxSelection(box) {
 
 mapContainer.addEventListener('mousedown', (e) => {
   if (Date.now() - lastTouchTime < 450) return;
-
   if (mode === 'lobby') {
-    if (e.button === 0) {
-      isPanningMap = true;
-      updateCursor();
-    }
+    if (e.button === 0) { isPanningMap = true; updateCursor(); }
     return;
   }
-
   if (!battleState || battleState.ended) return;
 
   const rect = mapContainer.getBoundingClientRect();
@@ -438,7 +399,6 @@ mapContainer.addEventListener('mousedown', (e) => {
     updateCursor();
     return;
   }
-
   if (e.button === 1) {
     e.preventDefault();
     isPanningMap = true;
@@ -446,7 +406,6 @@ mapContainer.addEventListener('mousedown', (e) => {
     updateCursor();
     return;
   }
-
   if (e.button === 0 && !battleState.airstrikeArmed && !battleState.turretArmed) {
     map.dragPan.disable();
     dragBox = { startX: localX, startY: localY, curX: localX, curY: localY, active: false };
@@ -454,11 +413,7 @@ mapContainer.addEventListener('mousedown', (e) => {
 });
 
 window.addEventListener('mousemove', (e) => {
-  if (minimapDragging) {
-    panFromMinimapClientPt(e.clientX, e.clientY);
-    return;
-  }
-
+  if (minimapDragging) { panFromMinimapClientPt(e.clientX, e.clientY); return; }
   const rect = mapContainer.getBoundingClientRect();
   const pt = { x: e.clientX - rect.left, y: e.clientY - rect.top };
 
@@ -468,29 +423,21 @@ window.addEventListener('mousemove', (e) => {
     panLastClientPt = { x: e.clientX, y: e.clientY };
     map.panBy([-dx, -dy], { animate: false });
   }
-
   if (dragBox) {
     dragBox.curX = pt.x;
     dragBox.curY = pt.y;
-    if (Math.hypot(dragBox.curX - dragBox.startX, dragBox.curY - dragBox.startY) > 6) {
-      dragBox.active = true;
-    }
+    if (Math.hypot(dragBox.curX - dragBox.startX, dragBox.curY - dragBox.startY) > 6) dragBox.active = true;
   }
   updateCursor(pt);
 });
 
 window.addEventListener('mouseup', (e) => {
-  if (minimapDragging) {
-    minimapDragging = false;
-    return;
-  }
-
+  if (minimapDragging) { minimapDragging = false; return; }
   if (isPanningMap && (e.button === 1 || (mode === 'lobby' && e.button === 0))) {
     isPanningMap = false;
     panLastClientPt = null;
     updateCursor();
   }
-
   if (!dragBox || e.button !== 0) return;
 
   if (dragBox.active && mode === 'battle' && battleState && !battleState.ended) {
@@ -514,20 +461,11 @@ mapContainer.addEventListener('touchstart', (e) => {
     const t = mt[0];
     const lx = t.clientX - rect.left;
     const ly = t.clientY - rect.top;
-
     const isArmed = battleState.turretArmed || battleState.airstrikeArmed;
     const modeType = (!isArmed && touchBoxMode) ? 'box' : 'pan';
 
-    touchState = {
-      type: modeType,
-      startX: lx, startY: ly,
-      lastX: lx, lastY: ly,
-      moved: false
-    };
-
-    if (modeType === 'box') {
-      dragBox = { startX: lx, startY: ly, curX: lx, curY: ly, active: false };
-    }
+    touchState = { type: modeType, startX: lx, startY: ly, lastX: lx, lastY: ly, moved: false };
+    if (modeType === 'box') dragBox = { startX: lx, startY: ly, curX: lx, curY: ly, active: false };
   } else if (mt.length === 2) {
     dragBox = null;
     const t1 = mt[0], t2 = mt[1];
@@ -552,8 +490,7 @@ mapContainer.addEventListener('touchmove', (e) => {
     const t1 = mt[0], t2 = mt[1];
     const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
     if (touchState.startDist > 10) {
-      const scale = dist / touchState.startDist;
-      const nextZoom = Math.max(14.8, Math.min(20, touchState.startZoom + Math.log2(scale)));
+      const nextZoom = Math.max(14.8, Math.min(20, touchState.startZoom + Math.log2(dist / touchState.startDist)));
       map.setZoom(nextZoom);
     }
     return;
@@ -563,22 +500,16 @@ mapContainer.addEventListener('touchmove', (e) => {
     const t = mt[0];
     const lx = t.clientX - rect.left;
     const ly = t.clientY - rect.top;
-
     const moveThreshold = (battleState.turretArmed || battleState.airstrikeArmed) ? 16 : 8;
-    if (!touchState.moved && Math.hypot(lx - touchState.startX, ly - touchState.startY) > moveThreshold) {
-      touchState.moved = true;
-    }
+    if (!touchState.moved && Math.hypot(lx - touchState.startX, ly - touchState.startY) > moveThreshold) touchState.moved = true;
 
     if (touchState.type === 'box' && dragBox) {
       dragBox.curX = lx;
       dragBox.curY = ly;
       if (touchState.moved) dragBox.active = true;
     } else if (touchState.type === 'pan' && touchState.moved) {
-      const dx = lx - touchState.lastX;
-      const dy = ly - touchState.lastY;
-      map.panBy([-dx, -dy], { animate: false });
+      map.panBy([-(lx - touchState.lastX), -(ly - touchState.lastY)], { animate: false });
     }
-
     touchState.lastX = lx;
     touchState.lastY = ly;
   }
@@ -590,9 +521,7 @@ mapContainer.addEventListener('touchend', (e) => {
 
   if (e.targetTouches.length === 0) {
     if (touchState.type === 'box') {
-      if (dragBox && dragBox.active) {
-        applyDragBoxSelection(dragBox);
-      }
+      if (dragBox && dragBox.active) applyDragBoxSelection(dragBox);
       dragBox = null;
       touchBoxMode = false;
       syncRosterButtonStates();
@@ -604,19 +533,10 @@ mapContainer.addEventListener('touchend', (e) => {
   }
 });
 
-// 본진 선택 최우선 -> 선택 중 이동 우선 -> 미선택 시 유닛 선택 순으로 처리
 function handleMobileTap(clickPt) {
-  const lngLat = map.unproject([clickPt.x, clickPt.y]);
-  const { lat, lng } = lngLat;
-
-  if (battleState.turretArmed) {
-    executeTurretBuild(lat, lng);
-    return;
-  }
-  if (battleState.airstrikeArmed) {
-    executeAirstrike(lat, lng);
-    return;
-  }
+  const { lat, lng } = map.unproject([clickPt.x, clickPt.y]);
+  if (battleState.turretArmed) { executeTurretBuild(lat, lng); return; }
+  if (battleState.airstrikeArmed) { executeAirstrike(lat, lng); return; }
 
   const s = getZoomScale();
   const baseHitR = Math.max(46, 48 * s);
@@ -645,7 +565,7 @@ function handleMobileTap(clickPt) {
     battleState.selectedUnitIds = [topHitUnit.id];
     activeRosterGroup = null;
     syncRosterButtonStates();
-    playSfx('select');
+    playSfx(`select_${topHitUnit.kind}`);
     battleState.effects.push({ lat: topHitUnit.lat, lng: topHitUnit.lng, color: '#facc15', r: 8, maxR: 26, alpha: 1 });
     updateGuideText();
   }
@@ -661,19 +581,14 @@ function executeAirstrike(lat, lng) {
   spawnExplosion(lat, lng, 1.8);
   battleState.effects.push({ lat, lng, color: '#ef4444', r: 10, maxR: 90, alpha: 1 });
 
-  if (isPvpGuest()) {
-    sendGuestCommand({ type: 'AIRSTRIKE', lat, lng });
-    return;
-  }
+  if (isPvpGuest()) { sendGuestCommand({ type: 'AIRSTRIKE', lat, lng }); return; }
 
   battleState.energy -= 80;
   battleState.airstrikeCd = 780;
   battleState.units.forEach(u => {
     if (u.team === 'enemy' && getDist(u.lat, u.lng, lat, lng) < 0.00060) u.hp -= 95;
   });
-  if (getDist(battleState.eBase.lat, battleState.eBase.lng, lat, lng) < 0.00060) {
-    battleState.eBase.hp -= 95;
-  }
+  if (getDist(battleState.eBase.lat, battleState.eBase.lng, lat, lng) < 0.00060) battleState.eBase.hp -= 95;
   updateBattleHUD();
 }
 
@@ -712,25 +627,14 @@ function executeTurretBuild(lat, lng) {
   showBattleToast('🗼 방어 타워 건설 완료!', 'green');
   updateGuideText(false);
 
-  if (isPvpGuest()) {
-    sendGuestCommand({ type: 'TURRET', lat: snap.lat, lng: snap.lng });
-    return;
-  }
+  if (isPvpGuest()) { sendGuestCommand({ type: 'TURRET', lat: snap.lat, lng: snap.lng }); return; }
 
   battleState.energy -= TURRET_SPEC.cost;
   battleState.turrets.push({
-    id: nextUnitId++,
-    team: 'player',
-    lat: snap.lat,
-    lng: snap.lng,
-    hp: TURRET_SPEC.hp,
-    maxHp: TURRET_SPEC.maxHp,
-    dmg: TURRET_SPEC.dmg,
-    range: TURRET_SPEC.range,
-    cd: 0,
-    maxCd: TURRET_SPEC.cd,
-    angle: -Math.PI / 4,
-    fireFlash: 0
+    id: nextUnitId++, team: 'player', lat: snap.lat, lng: snap.lng,
+    hp: TURRET_SPEC.hp, maxHp: TURRET_SPEC.maxHp,
+    dmg: TURRET_SPEC.dmg, range: TURRET_SPEC.range,
+    cd: 0, maxCd: TURRET_SPEC.cd, angle: -Math.PI / 4, fireFlash: 0
   });
   updateBattleHUD();
 }
@@ -743,7 +647,6 @@ function handleBattleRightClick(clickPt) {
     updateGuideText(false);
     return;
   }
-
   if (battleState.turretArmed) {
     battleState.turretArmed = false;
     document.getElementById('turretBtn').classList.remove('armed');
@@ -752,20 +655,16 @@ function handleBattleRightClick(clickPt) {
     return;
   }
 
-  const lngLat = map.unproject([clickPt.x, clickPt.y]);
-  const { lat, lng } = lngLat;
+  const { lat, lng } = map.unproject([clickPt.x, clickPt.y]);
   const s = getZoomScale();
   const enemyHitR = Math.max(24, 28 * s);
   const baseHitR = Math.max(38, 46 * s);
 
   if (battleState.baseSelected) {
-    const snap = findNearestPointOnRoad(battleState.roadGraph, lat, lng);
-    battleState.rallyPoint = { lat: snap.lat, lng: snap.lng };
-    if (isPvpGuest()) {
-      sendGuestCommand({ type: 'RALLY', lat: snap.lat, lng: snap.lng });
-    }
+    battleState.rallyPoint = { lat, lng };
+    if (isPvpGuest()) sendGuestCommand({ type: 'RALLY', lat, lng });
     playSfx('move');
-    battleState.effects.push({ lat: snap.lat, lng: snap.lng, color: '#38bdf8', r: 6, maxR: 30, alpha: 1 });
+    battleState.effects.push({ lat, lng, color: '#38bdf8', r: 6, maxR: 30, alpha: 1 });
     showBattleToast('🚩 집결지 설정 완료', 'blue');
     return;
   }
@@ -780,13 +679,9 @@ function handleBattleRightClick(clickPt) {
   let hitEnemy = null;
   let minEnemyPx = enemyHitR;
   for (const u of battleState.units) {
-    if (u.team !== 'enemy') continue;
-    if (!isPointInVision(u.lat, u.lng)) continue;
+    if (u.team !== 'enemy' || !isPointInVision(u.lat, u.lng)) continue;
     const pxDist = getUnitHitDist(u, clickPt.x, clickPt.y);
-    if (pxDist <= minEnemyPx) {
-      minEnemyPx = pxDist;
-      hitEnemy = u;
-    }
+    if (pxDist <= minEnemyPx) { minEnemyPx = pxDist; hitEnemy = u; }
   }
 
   const hitEnemyBase = !hitEnemy && battleState.eBase.discovered &&
@@ -800,11 +695,10 @@ function handleBattleRightClick(clickPt) {
     if (isPvpGuest()) {
       sendGuestCommand({ type: 'ATTACK', unitIds: selectedUnits.map(u => u.id), targetId });
     } else {
-      const targetSnap = findNearestPointOnRoad(battleState.roadGraph, tLat, tLng);
       selectedUnits.forEach(u => {
         u.forceMove = false;
         u.attackTargetId = targetId;
-        u.lastChaseNodeId = targetSnap.nearestNodeId;
+        u.lastChaseNodeId = null;
       });
       assignGroupRoadTarget(selectedUnits, tLat, tLng);
     }
@@ -814,42 +708,27 @@ function handleBattleRightClick(clickPt) {
     return;
   }
 
-  const snap = findNearestPointOnRoad(battleState.roadGraph, lat, lng);
   if (isPvpGuest()) {
-    sendGuestCommand({ type: 'MOVE', unitIds: selectedUnits.map(u => u.id), lat: snap.lat, lng: snap.lng });
+    sendGuestCommand({ type: 'MOVE', unitIds: selectedUnits.map(u => u.id), lat, lng });
   } else {
-    selectedUnits.forEach(u => {
-      u.attackTargetId = null;
-      u.lastChaseNodeId = null;
-      u.forceMove = true;
-    });
-    assignGroupRoadTarget(selectedUnits, snap.lat, snap.lng);
+    selectedUnits.forEach(u => { u.attackTargetId = null; u.lastChaseNodeId = null; u.forceMove = true; });
+    assignGroupRoadTarget(selectedUnits, lat, lng);
   }
 
   playSfx('move');
-  battleState.effects.push({ lat: snap.lat, lng: snap.lng, color: '#22c55e', r: 5, maxR: 28, alpha: 1 });
+  battleState.effects.push({ lat, lng, color: '#22c55e', r: 5, maxR: 28, alpha: 1 });
 }
 
 map.on('click', (e) => {
-  if (Date.now() - lastTouchTime < 450) return;
-  if (justDragged) return;
-  if (mode === 'lobby') {
-    closeSheet(true);
-    return;
-  }
+  if (Date.now() - lastTouchTime < 450 || justDragged) return;
+  if (mode === 'lobby') { closeSheet(true); return; }
   if (!battleState || battleState.ended) return;
 
   const { lat, lng } = e.lngLat;
   const clickPt = e.point;
 
-  if (battleState.turretArmed) {
-    executeTurretBuild(lat, lng);
-    return;
-  }
-  if (battleState.airstrikeArmed) {
-    executeAirstrike(lat, lng);
-    return;
-  }
+  if (battleState.turretArmed) { executeTurretBuild(lat, lng); return; }
+  if (battleState.airstrikeArmed) { executeAirstrike(lat, lng); return; }
 
   const s = getZoomScale();
   const baseHitR = Math.max(40, 48 * s);
@@ -878,7 +757,7 @@ map.on('click', (e) => {
     battleState.selectedUnitIds = [pick.id];
     activeRosterGroup = null;
     syncRosterButtonStates();
-    playSfx('select');
+    playSfx(`select_${pick.kind}`);
     battleState.effects.push({ lat: pick.lat, lng: pick.lng, color: '#facc15', r: 8, maxR: 26, alpha: 1 });
     updateGuideText();
   }
@@ -906,7 +785,12 @@ function toggleRosterGroup(group, btnEl) {
   activeRosterGroup = battleState.selectedUnitIds.length > 0 ? group : null;
   lastUnitTap = { kind: null, time: 0 };
   syncRosterButtonStates();
-  playSfx(battleState.selectedUnitIds.length > 0 ? 'select' : 'error');
+  if (battleState.selectedUnitIds.length > 0) {
+    if (group === 'all') playUnitSelectSfx(battleState.selectedUnitIds);
+    else playSfx(`select_${group}`);
+  } else {
+    playSfx('error');
+  }
   updateGuideText();
 }
 
@@ -925,10 +809,7 @@ function spawnPlayerUnit(kind, btnEl) {
   flashBtn(btnEl, 'btn-flash');
   battleState.effects.push({ lat: battleState.pBase.lat, lng: battleState.pBase.lng, color: '#38bdf8', r: 10, maxR: 42, alpha: 1 });
 
-  if (isPvpGuest()) {
-    sendGuestCommand({ type: 'SPAWN', kind });
-    return;
-  }
+  if (isPvpGuest()) { sendGuestCommand({ type: 'SPAWN', kind }); return; }
 
   battleState.energy -= spec.cost;
   const b = battleState.pBase;

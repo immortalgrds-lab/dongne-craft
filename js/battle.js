@@ -1,5 +1,5 @@
 // =========================================================
-// RTS 전투 루프 (이동 중 겹침 허용 + 이동 완료 후 진영 전개 + 가로 와이드 시야 + PvP + 업그레이드 + 표준 AI)
+// RTS 전투 루프 (목적지 직선 최단 거리 이동 + 정지 시 겹침 최소화 + 상단 손실 그래프 + PvP + AI)
 // =========================================================
 
 function getLandmarkName(region) {
@@ -103,8 +103,7 @@ function completeBaseUpgrade(type) {
 
   playSfx('build');
   st.effects.push({
-    lat: st.pBase.lat,
-    lng: st.pBase.lng,
+    lat: st.pBase.lat, lng: st.pBase.lng,
     color: type === 'atk' ? '#facc15' : '#34d399',
     r: 16, maxR: 70, alpha: 1
   });
@@ -124,8 +123,7 @@ function renderUpgradeButton(type, lv, prog, maxProg, energy) {
   lvEl.textContent = lv;
 
   if (stepsEl) {
-    const pips = stepsEl.querySelectorAll('.upg-pip');
-    pips.forEach((pip, idx) => pip.classList.toggle('done', idx < lv));
+    stepsEl.querySelectorAll('.upg-pip').forEach((pip, idx) => pip.classList.toggle('done', idx < lv));
   }
 
   btn.classList.remove('upgrading', 'completed', 'disabled');
@@ -162,9 +160,7 @@ function handleGuestCommandOnHost(cmd) {
     const lat = st.eBase.lat + (Math.random() - 0.5) * 0.00016;
     const lng = st.eBase.lng + (Math.random() - 0.5) * 0.00018;
     const u = createUnit('enemy', cmd.kind, lat, lng, st.eBase.nodeId);
-    if (st.enemyRallyPoint) {
-      setUnitRoadTarget(u, st.enemyRallyPoint.lat, st.enemyRallyPoint.lng);
-    }
+    if (st.enemyRallyPoint) setUnitRoadTarget(u, st.enemyRallyPoint.lat, st.enemyRallyPoint.lng);
   } else if (cmd.type === 'MOVE' && Array.isArray(cmd.unitIds)) {
     const units = st.units.filter(u => u.team === 'enemy' && cmd.unitIds.includes(u.id));
     if (units.length === 0) return;
@@ -176,11 +172,10 @@ function handleGuestCommandOnHost(cmd) {
     const realTargetId = (cmd.targetId === 'enemyBase') ? 'playerBase' : cmd.targetId;
     const resolved = resolveAttackTarget(st, realTargetId);
     if (!resolved) return;
-    const tSnap = findNearestPointOnRoad(st.roadGraph, resolved.obj.lat, resolved.obj.lng);
     units.forEach(u => {
       u.forceMove = false;
       u.attackTargetId = realTargetId;
-      u.lastChaseNodeId = tSnap.nearestNodeId;
+      u.lastChaseNodeId = null;
     });
     assignGroupRoadTarget(units, resolved.obj.lat, resolved.obj.lng);
   } else if (cmd.type === 'RALLY') {
@@ -223,14 +218,8 @@ function applyHostStateOnGuest(snap) {
   if (!battleState || battleState.ended) return;
   const st = battleState;
 
-  st.pBase.hp = snap.eHp;
-  st.pBase.lat = snap.eLat;
-  st.pBase.lng = snap.eLng;
-
-  st.eBase.hp = snap.pHp;
-  st.eBase.lat = snap.pLat;
-  st.eBase.lng = snap.pLng;
-
+  st.pBase.hp = snap.eHp; st.pBase.lat = snap.eLat; st.pBase.lng = snap.eLng;
+  st.eBase.hp = snap.pHp; st.eBase.lat = snap.pLat; st.eBase.lng = snap.pLng;
   st.energy = snap.eEnergy;
   st.airstrikeCd = snap.eAirCd || 0;
   if (snap.eUpg) st.upgrades = snap.eUpg;
@@ -242,48 +231,36 @@ function applyHostStateOnGuest(snap) {
     st.landmark.empty = !!snap.lm.empty;
   }
 
-  const rawUnits = snap.units || [];
-  st.units = rawUnits.map(arr => {
+  const prevAlivePlayer = st.units.filter(u => u.team === 'player').length;
+  const prevAliveEnemy = st.units.filter(u => u.team === 'enemy').length;
+
+  st.units = (snap.units || []).map(arr => {
     const kind = KIND_LIST[arr[2]] || 'marine';
     const spec = UNIT_SPECS[kind];
     return {
-      id: arr[0],
-      team: arr[1] === 1 ? 'player' : 'enemy',
-      kind,
-      type: spec.type,
-      lat: arr[3],
-      lng: arr[4],
-      hp: arr[5],
-      maxHp: arr[6],
-      angle: arr[7],
-      moving: arr[8] === 1,
-      fireFlash: arr[9] === 1 ? 5 : 0,
-      radius: spec.radius,
-      path: [],
-      attackTargetId: null
+      id: arr[0], team: arr[1] === 1 ? 'player' : 'enemy', kind, type: spec.type,
+      lat: arr[3], lng: arr[4], hp: arr[5], maxHp: arr[6], angle: arr[7],
+      moving: arr[8] === 1, fireFlash: arr[9] === 1 ? 5 : 0, radius: spec.radius,
+      path: [], attackTargetId: null
     };
   });
 
-  const rawTurrets = snap.turrets || [];
-  st.turrets = rawTurrets.map(arr => ({
-    id: arr[0],
-    team: arr[1] === 1 ? 'player' : 'enemy',
-    lat: arr[2],
-    lng: arr[3],
-    hp: arr[4],
-    maxHp: arr[5],
-    angle: arr[6],
-    fireFlash: arr[7] === 1 ? 5 : 0
+  const curAlivePlayer = st.units.filter(u => u.team === 'player').length;
+  const curAliveEnemy = st.units.filter(u => u.team === 'enemy').length;
+  if (st.stats) {
+    if (curAlivePlayer < prevAlivePlayer) st.stats.pLost += (prevAlivePlayer - curAlivePlayer);
+    if (curAliveEnemy < prevAliveEnemy) st.stats.eLost += (prevAliveEnemy - curAliveEnemy);
+  }
+
+  st.turrets = (snap.turrets || []).map(arr => ({
+    id: arr[0], team: arr[1] === 1 ? 'player' : 'enemy',
+    lat: arr[2], lng: arr[3], hp: arr[4], maxHp: arr[5], angle: arr[6], fireFlash: arr[7] === 1 ? 5 : 0
   }));
 
   const aliveIds = new Set(st.units.map(u => u.id));
   st.selectedUnitIds = st.selectedUnitIds.filter(id => aliveIds.has(id));
 
-  if (snap.winner) {
-    finishBattle(snap.winner === 'guest');
-    return;
-  }
-
+  if (snap.winner) { finishBattle(snap.winner === 'guest'); return; }
   updateBattleHUD();
 }
 
@@ -318,23 +295,17 @@ function findFairLandmarkNode(roadGraph, pNode, eNode) {
     let bestDiff = Infinity;
     for (let i = 0; i < fullPath.length; i++) {
       const diff = Math.abs(cumDists[i] - halfDist);
-      if (diff < bestDiff) {
-        bestDiff = diff;
-        bestNode = fullPath[i];
-      }
+      if (diff < bestDiff) { bestDiff = diff; bestNode = fullPath[i]; }
     }
     return bestNode;
   }
-  const midLat = (pNode.lat + eNode.lat) / 2;
-  const midLng = (pNode.lng + eNode.lng) / 2;
-  return findNearestRoadNode(roadGraph, midLat, midLng);
+  return findNearestRoadNode(roadGraph, (pNode.lat + eNode.lat) / 2, (pNode.lng + eNode.lng) / 2);
 }
 
 function scanAndMergeTallBuildings() {
   if (mode !== 'battle' || !battleState) return;
   const newlyFound = extractTallBuildingsFromVectorMap(map, 100);
   if (newlyFound.length === 0) return;
-
   battleState.tallBuildings = mergeBuildingBoxes([...battleState.tallBuildings, ...newlyFound]);
 }
 
@@ -342,8 +313,7 @@ map.on('moveend', scanAndMergeTallBuildings);
 
 function tryBuildEnemyTurret(st) {
   const enemyTurrets = st.turrets.filter(t => t.team === 'enemy');
-  if (enemyTurrets.length >= STANDARD_AI.maxTurrets) return false;
-  if (st.enemyEnergy < TURRET_SPEC.cost) return false;
+  if (enemyTurrets.length >= STANDARD_AI.maxTurrets || st.enemyEnergy < TURRET_SPEC.cost) return false;
 
   const ratio = 0.25 + enemyTurrets.length * 0.14;
   const targetLat = st.eBase.lat * (1 - ratio) + st.landmark.lat * ratio + (Math.random() - 0.5) * 0.00035;
@@ -354,23 +324,14 @@ function tryBuildEnemyTurret(st) {
   const tooCloseBase = getDist(st.eBase.lat, st.eBase.lng, snap.lat, snap.lng) < 0.00038 ||
                        getDist(st.pBase.lat, st.pBase.lng, snap.lat, snap.lng) < 0.00050;
   const tooCloseLandmark = getDist(st.landmark.lat, st.landmark.lng, snap.lat, snap.lng) < 0.00035;
-
   if (tooCloseTurret || tooCloseBase || tooCloseLandmark) return false;
 
   st.enemyEnergy -= TURRET_SPEC.cost;
   st.turrets.push({
-    id: nextUnitId++,
-    team: 'enemy',
-    lat: snap.lat,
-    lng: snap.lng,
-    hp: TURRET_SPEC.hp,
-    maxHp: TURRET_SPEC.maxHp,
-    dmg: TURRET_SPEC.dmg,
-    range: TURRET_SPEC.range,
-    cd: 0,
-    maxCd: TURRET_SPEC.cd,
-    angle: (3 * Math.PI) / 4,
-    fireFlash: 0
+    id: nextUnitId++, team: 'enemy', lat: snap.lat, lng: snap.lng,
+    hp: TURRET_SPEC.hp, maxHp: TURRET_SPEC.maxHp,
+    dmg: TURRET_SPEC.dmg, range: TURRET_SPEC.range,
+    cd: 0, maxCd: TURRET_SPEC.cd, angle: (3 * Math.PI) / 4, fireFlash: 0
   });
 
   if (isPointInVision(snap.lat, snap.lng)) {
@@ -385,19 +346,16 @@ function runEnemyAI(st) {
   const enemyUnits = st.units.filter(u => u.team === 'enemy');
   const playerUnits = st.units.filter(u => u.team === 'player');
 
-  const enemyTurretCount = st.turrets.filter(t => t.team === 'enemy').length;
-  if (enemyTurretCount < STANDARD_AI.maxTurrets && enemyUnits.length >= 4 && st.enemyEnergy >= TURRET_SPEC.cost && Math.random() < 0.25) {
+  if (st.turrets.filter(t => t.team === 'enemy').length < STANDARD_AI.maxTurrets && enemyUnits.length >= 4 && st.enemyEnergy >= TURRET_SPEC.cost && Math.random() < 0.25) {
     if (tryBuildEnemyTurret(st)) return;
   }
 
   if (enemyUnits.length < 30) {
     let pick = 'marine';
-
     if (STANDARD_AI.useCounter && playerUnits.length > 0 && Math.random() < 0.65) {
       const pMarine = playerUnits.filter(u => u.kind === 'marine').length;
       const pTank = playerUnits.filter(u => u.kind === 'tank').length;
       const pFighter = playerUnits.filter(u => u.kind === 'fighter').length;
-
       if (pTank >= pMarine && pTank >= pFighter) pick = 'fighter';
       else if (pMarine >= pTank && pMarine >= pFighter) pick = 'tank';
       else pick = 'marine';
@@ -409,41 +367,24 @@ function runEnemyAI(st) {
     const spec = UNIT_SPECS[pick];
     if (st.enemyEnergy >= spec.cost) {
       st.enemyEnergy -= spec.cost;
-      const lat = st.eBase.lat + (Math.random() - 0.5) * 0.00016;
-      const lng = st.eBase.lng + (Math.random() - 0.5) * 0.00018;
-      createUnit('enemy', pick, lat, lng, st.eBase.nodeId);
+      createUnit('enemy', pick, st.eBase.lat + (Math.random() - 0.5) * 0.00016, st.eBase.lng + (Math.random() - 0.5) * 0.00018, st.eBase.nodeId);
     }
   }
 
-  const threatNearBase = playerUnits.find(
-    u => getDist(u.lat, u.lng, st.eBase.lat, st.eBase.lng) < 0.0014
-  );
+  const threatNearBase = playerUnits.find(u => getDist(u.lat, u.lng, st.eBase.lat, st.eBase.lng) < 0.0014);
   if (threatNearBase) {
     const idleDefenders = enemyUnits.filter(u => u.path.length === 0);
-    if (idleDefenders.length > 0) {
-      assignGroupRoadTarget(idleDefenders, threatNearBase.lat, threatNearBase.lng);
-    }
+    if (idleDefenders.length > 0) assignGroupRoadTarget(idleDefenders, threatNearBase.lat, threatNearBase.lng);
     return;
   }
 
   const readyUnits = enemyUnits.filter(u => u.path.length === 0);
   if (readyUnits.length >= STANDARD_AI.waveSize) {
-    let destLat, destLng, isLandmarkGoal = false;
-
-    if (st.landmark.owner !== 'enemy' && Math.random() < 0.65) {
-      destLat = st.landmark.lat;
-      destLng = st.landmark.lng;
-      isLandmarkGoal = true;
-    } else {
-      destLat = st.pBase.lat;
-      destLng = st.pBase.lng;
-    }
-
+    const isLandmarkGoal = st.landmark.owner !== 'enemy' && Math.random() < 0.65;
+    const destLat = isLandmarkGoal ? st.landmark.lat : st.pBase.lat;
+    const destLng = isLandmarkGoal ? st.landmark.lng : st.pBase.lng;
     assignGroupRoadTarget(readyUnits, destLat, destLng);
-
-    if (!isLandmarkGoal) {
-      showBattleToast(`🚨 적군 ${readyUnits.length}기 합동 공세 시작!`, 'red');
-    }
+    if (!isLandmarkGoal) showBattleToast(`🚨 적군 ${readyUnits.length}기 합동 공세 시작!`, 'red');
   }
 }
 
@@ -503,38 +444,28 @@ function startBattle(region) {
 
     const cLat = (bMinLat + bMaxLat) / 2;
     const cLng = (bMinLng + bMaxLng) / 2;
-    const spanLat = bMaxLat - bMinLat;
-    const spanLng = bMaxLng - bMinLng;
-    const boxHalfLat = Math.max(spanLat / 2, (spanLng * 0.82) / 2);
+    const boxHalfLat = Math.max((bMaxLat - bMinLat) / 2, ((bMaxLng - bMinLng) * 0.82) / 2);
     const boxHalfLng = boxHalfLat / 0.82;
 
     const visualBounds = [
       [cLng - boxHalfLng, cLat - boxHalfLat],
       [cLng + boxHalfLng, cLat + boxHalfLat]
     ];
-    const panLimitBounds = [
+    map.setMaxBounds([
       [visualBounds[0][0] - 0.0032, visualBounds[0][1] - 0.0024],
       [visualBounds[1][0] + 0.0032, visualBounds[1][1] + 0.0020]
-    ];
-    map.setMaxBounds(panLimitBounds);
+    ]);
 
     const pBase = { team: 'player', nodeId: pNode.id, lat: pNode.lat, lng: pNode.lng, hp: 850, maxHp: 850 };
     const eBase = { team: 'enemy',  nodeId: eNode.id, lat: eNode.lat, lng: eNode.lng, hp: 850, maxHp: 850, discovered: false };
     const landmark = {
-      nodeId: lNode.id,
-      lat: lNode.lat,
-      lng: lNode.lng,
-      name: getLandmarkName(region),
-      owner: 'neutral',
-      progress: 0,
-      contested: false,
-      empty: true
+      nodeId: lNode.id, lat: lNode.lat, lng: lNode.lng, name: getLandmarkName(region),
+      owner: 'neutral', progress: 0, contested: false, empty: true
     };
 
     document.getElementById('loadingModal').classList.add('hidden');
     document.getElementById('battleUI').classList.remove('hidden');
     document.getElementById('battleRegionName').textContent = region.shortName;
-
     document.getElementById('minimapWrap')?.classList.add('hidden');
     document.getElementById('btnMinimapToggle')?.classList.remove('active');
 
@@ -559,14 +490,9 @@ function startBattle(region) {
       turretArmed: false,
       visualBounds,
       pBase, eBase, landmark, roadGraph, tallBuildings,
-      units: [],
-      turrets: [],
-      lasers: [],
-      effects: [],
-      explosions: [],
-      floatingTexts: [],
-      frame: 0,
-      ended: false
+      units: [], turrets: [], lasers: [], effects: [], explosions: [], floatingTexts: [],
+      stats: { pSpawned: 0, pLost: 0, eSpawned: 0, eLost: 0 },
+      frame: 0, ended: false
     };
 
     if (!isGuest) {
@@ -581,10 +507,7 @@ function startBattle(region) {
       createUnit('enemy', 'tank',   eBase.lat + 0.00012, eBase.lng + 0.00012, eBase.nodeId);
     }
 
-    if (isPvp && typeof startMultiplayerBattleSync === 'function') {
-      startMultiplayerBattleSync();
-    }
-
+    if (isPvp && typeof startMultiplayerBattleSync === 'function') startMultiplayerBattleSync();
     if (typeof activeRosterGroup !== 'undefined') activeRosterGroup = null;
     if (typeof syncRosterButtonStates === 'function') syncRosterButtonStates();
     updateGuideText(false);
@@ -599,20 +522,16 @@ function startBattle(region) {
       showBattleToast(`⚔️ ${region.shortName} 전장 입장 (🤖 AI 수비대)`, 'yellow');
     }
 
-    const startCamLat = pBase.lat * 0.65 + lNode.lat * 0.35;
-    const startCamLng = pBase.lng * 0.65 + lNode.lng * 0.35;
     is3DView = false;
     document.getElementById('btn3D').classList.toggle('active', false);
     map.easeTo({
-      center: [startCamLng, startCamLat],
-      zoom: 15.6,
-      pitch: 0,
+      center: [pBase.lng * 0.65 + lNode.lng * 0.35, pBase.lat * 0.65 + lNode.lat * 0.35],
+      zoom: 15.6, pitch: 0,
       padding: { top: 56, bottom: 90, left: 40, right: 40 },
       duration: 750
     });
 
     map.once('idle', scanAndMergeTallBuildings);
-
     if (battleLoopId) cancelAnimationFrame(battleLoopId);
     startBgm();
     battleLoop();
@@ -629,21 +548,18 @@ function createUnit(team, kind, lat, lng, nodeId) {
   const defMult = upgObj ? (1 + upgObj.def * 0.15) : 1;
   const finalHp = Math.round(s.hp * bonusMult * defMult);
 
-  const jitterLat = lat + (Math.random() - 0.5) * 0.00008;
-  const jitterLng = lng + (Math.random() - 0.5) * 0.00010;
+  if (battleState && battleState.stats) {
+    if (team === 'player') battleState.stats.pSpawned++;
+    else battleState.stats.eSpawned++;
+  }
 
   const u = {
-    id: nextUnitId++,
-    team, kind, type: s.type,
-    lat: jitterLat, lng: jitterLng,
-    nodeId,
-    path: [],
-    attackTargetId: null,
-    lastChaseNodeId: null,
-    forceMove: false,
+    id: nextUnitId++, team, kind, type: s.type,
+    lat: lat + (Math.random() - 0.5) * 0.00008,
+    lng: lng + (Math.random() - 0.5) * 0.00010,
+    nodeId, path: [], attackTargetId: null, lastChaseNodeId: null, forceMove: false,
     angle: team === 'player' ? -Math.PI / 4 : (3 * Math.PI) / 4,
-    moving: false,
-    fireFlash: 0,
+    moving: false, fireFlash: 0,
     hp: finalHp, maxHp: finalHp,
     dmg: s.dmg, range: s.range, speed: s.speed, radius: s.radius,
     cd: 0, maxCd: s.cd
@@ -652,59 +568,34 @@ function createUnit(team, kind, lat, lng, nodeId) {
   return u;
 }
 
+// 목적지까지 직선 최단 거리 이동 (전투기는 고층 건물 회피 최단 항로)
 function setUnitRoadTarget(u, destLat, destLng) {
   if (u.type === 'air') {
     u.path = buildAirPathAvoidingBuildings(u.lat, u.lng, destLat, destLng, battleState.tallBuildings);
     return;
   }
-  u.path = buildExactRoadPath(battleState.roadGraph, u.lat, u.lng, destLat, destLng);
+  u.path = [{ lat: destLat, lng: destLng }];
 }
 
 function assignGroupRoadTarget(units, destLat, destLng) {
-  const groundUnits = units.filter(u => u.type === 'ground');
-  const airUnits = units.filter(u => u.type === 'air');
-
-  airUnits.forEach((u) => {
-    u.path = buildAirPathAvoidingBuildings(u.lat, u.lng, destLat, destLng, battleState.tallBuildings);
-  });
-
-  if (groundUnits.length === 0) return;
-  if (groundUnits.length === 1) {
-    setUnitRoadTarget(groundUnits[0], destLat, destLng);
-    return;
-  }
-
-  let sumLat = 0, sumLng = 0;
-  groundUnits.forEach(u => { sumLat += u.lat; sumLng += u.lng; });
-  const avgLat = sumLat / groundUnits.length;
-  const avgLng = sumLng / groundUnits.length;
-
-  const sharedPath = buildExactRoadPath(battleState.roadGraph, avgLat, avgLng, destLat, destLng);
-  const firstPt = sharedPath[0];
-
-  groundUnits.forEach(u => {
-    if (getDist(u.lat, u.lng, firstPt.lat, firstPt.lng) > 0.00055) {
-      setUnitRoadTarget(u, destLat, destLng);
-    } else {
-      u.path = [...sharedPath];
-    }
+  units.forEach((u) => {
+    setUnitRoadTarget(u, destLat, destLng);
   });
 }
 
-// 이동 중에는 겹침을 허용하고, 이동이 끝난 유닛들만 자연스럽게 조금씩 벌어지도록 진영 전개
+// 이동 중에는 겹침 허용, 이동 완료 후 정지 상태에서 조금씩 벌어져 겹침 최소화
 function separateOverlappingUnits(st) {
-  const settledUnits = st.units.filter(u => u.hp > 0 && !u.moving && u.path.length === 0);
+  const idleUnits = st.units.filter(u => u.hp > 0 && !u.moving && u.path.length === 0);
 
-  for (let i = 0; i < settledUnits.length; i++) {
-    const a = settledUnits[i];
-
-    for (let j = i + 1; j < settledUnits.length; j++) {
-      const b = settledUnits[j];
+  for (let i = 0; i < idleUnits.length; i++) {
+    const a = idleUnits[i];
+    for (let j = i + 1; j < idleUnits.length; j++) {
+      const b = idleUnits[j];
       if (a.type !== b.type) continue;
 
       const minSep = a.type === 'air'
-        ? ((a.radius + b.radius) * 0.0000044)
-        : ((a.radius + b.radius) * 0.0000038);
+        ? ((a.radius + b.radius) * 0.0000046)
+        : ((a.radius + b.radius) * 0.0000040);
 
       const dLat = a.lat - b.lat;
       const dLng = (a.lng - b.lng) * 0.82;
@@ -722,14 +613,12 @@ function separateOverlappingUnits(st) {
         }
 
         const overlap = minSep - dist;
-        const gentleSpread = 0.08;
-        const pushLat = nx * overlap * gentleSpread;
-        const pushLng = (ny * overlap * gentleSpread) / 0.82;
+        const spreadFactor = 0.14;
+        const pushLat = nx * overlap * spreadFactor;
+        const pushLng = (ny * overlap * spreadFactor) / 0.82;
 
-        a.lat += pushLat;
-        a.lng += pushLng;
-        b.lat -= pushLat;
-        b.lng -= pushLng;
+        a.lat += pushLat; a.lng += pushLng;
+        b.lat -= pushLat; b.lng -= pushLng;
 
         if (a.type === 'air' && st.tallBuildings && st.tallBuildings.length > 0) {
           const sa = snapPointOutsideBuildings(a.lat, a.lng, st.tallBuildings);
@@ -739,6 +628,32 @@ function separateOverlappingUnits(st) {
         }
       }
     }
+  }
+}
+
+// 상단 아군 vs 적군 누적 손실 막대 그래프 갱신
+function updateLossGraph(st) {
+  const pBar = document.getElementById('pLossBar');
+  const eBar = document.getElementById('eLossBar');
+  const pVal = document.getElementById('pLossVal');
+  const eVal = document.getElementById('eLossVal');
+  if (!pBar || !eBar) return;
+
+  const stats = st.stats || { pLost: 0, eLost: 0 };
+  const pLost = stats.pLost || 0;
+  const eLost = stats.eLost || 0;
+
+  if (pVal) pVal.textContent = pLost;
+  if (eVal) eVal.textContent = eLost;
+
+  const totalLost = pLost + eLost;
+  if (totalLost === 0) {
+    pBar.style.width = '50%';
+    eBar.style.width = '50%';
+  } else {
+    const pPct = Math.max(8, Math.min(92, Math.round((pLost / totalLost) * 100)));
+    pBar.style.width = `${pPct}%`;
+    eBar.style.width = `${100 - pPct}%`;
   }
 }
 
@@ -752,9 +667,7 @@ function updateBattleHUD() {
 
   for (const u of battleState.units) {
     if (u.team === 'enemy' && !isPointInVision(u.lat, u.lng)) continue;
-    if (counts[u.team] && counts[u.team][u.kind] !== undefined) {
-      counts[u.team][u.kind]++;
-    }
+    if (counts[u.team] && counts[u.team][u.kind] !== undefined) counts[u.team][u.kind]++;
   }
 
   const pop = counts.player.marine + counts.player.tank + counts.player.fighter;
@@ -805,6 +718,7 @@ function updateBattleHUD() {
   const upg = battleState.upgrades;
   renderUpgradeButton('atk', upg.atk, upg.atkProg, upg.atkMax, e);
   renderUpgradeButton('def', upg.def, upg.defProg, upg.defMax, e);
+  updateLossGraph(battleState);
 }
 
 function resolveAttackTarget(st, targetId) {
@@ -834,10 +748,8 @@ function battleLoop() {
 
   const isPvpHost = (typeof mpState !== 'undefined' && mpState.active && mpState.role === 'host');
 
-  const playerIncome = st.landmark.owner === 'player' ? 0.28 : 0.12;
-  const enemyIncome  = st.landmark.owner === 'enemy'  ? 0.28 : 0.12;
-  st.energy = Math.min(999, st.energy + playerIncome);
-  st.enemyEnergy = Math.min(999, st.enemyEnergy + enemyIncome);
+  st.energy = Math.min(999, st.energy + (st.landmark.owner === 'player' ? 0.28 : 0.12));
+  st.enemyEnergy = Math.min(999, st.enemyEnergy + (st.landmark.owner === 'enemy' ? 0.28 : 0.12));
   if (st.airstrikeCd > 0) st.airstrikeCd--;
   if (st.enemyAirstrikeCd > 0) st.enemyAirstrikeCd--;
 
@@ -878,16 +790,13 @@ function battleLoop() {
       if (u.hp <= 0 || u.hp >= u.maxHp) return;
       const base = u.team === 'player' ? st.pBase : st.eBase;
       if (getDist(u.lat, u.lng, base.lat, base.lng) <= 0.00055) {
-        const heal = Math.max(4, Math.round(u.maxHp * 0.05));
-        u.hp = Math.min(u.maxHp, u.hp + heal);
+        u.hp = Math.min(u.maxHp, u.hp + Math.max(4, Math.round(u.maxHp * 0.05)));
         if (u.team === 'player') spawnFloatingText(u.lat, u.lng, '+', '#4ade80');
       }
     });
   }
 
-  if (!isPvpHost && st.frame % STANDARD_AI.thinkInterval === 0) {
-    runEnemyAI(st);
-  }
+  if (!isPvpHost && st.frame % STANDARD_AI.thinkInterval === 0) runEnemyAI(st);
 
   let pNear = 0, eNear = 0;
   st.units.forEach(u => {
@@ -901,12 +810,10 @@ function battleLoop() {
 
   const prevOwner = st.landmark.owner;
   if (pNear > 0 && eNear === 0) {
-    const capSpeed = 0.95 + Math.min(1.5, (pNear - 1) * 0.4);
-    st.landmark.progress = Math.min(100, st.landmark.progress + capSpeed);
+    st.landmark.progress = Math.min(100, st.landmark.progress + 0.95 + Math.min(1.5, (pNear - 1) * 0.4));
     if (st.landmark.progress >= 100) st.landmark.owner = 'player';
   } else if (eNear > 0 && pNear === 0) {
-    const capSpeed = 0.95 + Math.min(1.5, (eNear - 1) * 0.4);
-    st.landmark.progress = Math.max(-100, st.landmark.progress - capSpeed);
+    st.landmark.progress = Math.max(-100, st.landmark.progress - (0.95 + Math.min(1.5, (eNear - 1) * 0.4)));
     if (st.landmark.progress <= -100) st.landmark.owner = 'enemy';
   } else if (pNear === 0 && eNear === 0) {
     st.landmark.owner = 'neutral';
@@ -931,8 +838,7 @@ function battleLoop() {
     if (t.cd > 0) t.cd--;
     if (t.fireFlash > 0) t.fireFlash--;
 
-    let bestTarget = null;
-    let minD = t.range;
+    let bestTarget = null, minD = t.range;
     for (const u of st.units) {
       if (u.team !== t.team && u.hp > 0) {
         const d = getDist(t.lat, t.lng, u.lat, u.lng);
@@ -942,16 +848,12 @@ function battleLoop() {
     if (bestTarget) {
       t.angle = Math.atan2(-(bestTarget.lat - t.lat), (bestTarget.lng - t.lng) * 0.82);
       if (t.cd <= 0) {
-        const mult = t.team === 'player' ? playerAtkMult : enemyAtkMult;
-        bestTarget.hp -= Math.round(t.dmg * mult);
-        t.cd = t.maxCd;
-        t.fireFlash = 6;
+        bestTarget.hp -= Math.round(t.dmg * (t.team === 'player' ? playerAtkMult : enemyAtkMult));
+        t.cd = t.maxCd; t.fireFlash = 6;
         if (isPointInVision(t.lat, t.lng)) playSfx('turret_fire');
         st.lasers.push({
           lat1: t.lat, lng1: t.lng, lat2: bestTarget.lat, lng2: bestTarget.lng,
-          kind: 'turret',
-          color: t.team === 'player' ? '#34d399' : '#f87171',
-          life: 8
+          kind: 'turret', color: t.team === 'player' ? '#34d399' : '#f87171', life: 8
         });
       }
     }
@@ -967,23 +869,13 @@ function battleLoop() {
     if (!u.forceMove && u.attackTargetId !== null) {
       const resolved = resolveAttackTarget(st, u.attackTargetId);
       if (!resolved) {
-        u.attackTargetId = null;
-        u.lastChaseNodeId = null;
+        u.attackTargetId = null; u.lastChaseNodeId = null;
       } else {
         const d = getDist(u.lat, u.lng, resolved.obj.lat, resolved.obj.lng);
-        const effRange = u.range + (resolved.isBase ? 0.00022 : 0);
-        if (d <= effRange) {
+        if (d <= u.range + (resolved.isBase ? 0.00022 : 0)) {
           target = resolved.obj;
-        } else if (u.type === 'air') {
-          if (st.frame % 30 === 0 || u.path.length === 0) {
-            u.path = buildAirPathAvoidingBuildings(u.lat, u.lng, resolved.obj.lat, resolved.obj.lng, st.tallBuildings);
-          }
-        } else {
-          const tSnap = findNearestPointOnRoad(st.roadGraph, resolved.obj.lat, resolved.obj.lng);
-          if (u.path.length === 0 || u.lastChaseNodeId !== tSnap.nearestNodeId) {
-            u.lastChaseNodeId = tSnap.nearestNodeId;
-            setUnitRoadTarget(u, tSnap.lat, tSnap.lng);
-          }
+        } else if (st.frame % 20 === 0 || u.path.length === 0) {
+          setUnitRoadTarget(u, resolved.obj.lat, resolved.obj.lng);
         }
       }
     }
@@ -1004,30 +896,23 @@ function battleLoop() {
           if (d < minDist) { minDist = d; target = t; }
         }
       });
-      const baseDist = getDist(u.lat, u.lng, enemyBase.lat, enemyBase.lng);
-      if (!target && baseDist < u.range + 0.00022) {
-        target = enemyBase;
-      }
+      if (!target && getDist(u.lat, u.lng, enemyBase.lat, enemyBase.lng) < u.range + 0.00022) target = enemyBase;
     }
 
     if (target) {
       u.angle = Math.atan2(-(target.lat - u.lat), (target.lng - u.lng) * 0.82);
       if (u.cd <= 0) {
         const counterMult = target.kind ? getCounterMultiplier(u.kind, target.kind) : 1.0;
-        const atkMult = u.team === 'player' ? playerAtkMult : enemyAtkMult;
-        target.hp -= Math.round(u.dmg * counterMult * atkMult);
-        u.cd = u.maxCd;
-        u.fireFlash = 7;
+        target.hp -= Math.round(u.dmg * counterMult * (u.team === 'player' ? playerAtkMult : enemyAtkMult));
+        u.cd = u.maxCd; u.fireFlash = 7;
 
         if (counterMult > 1.0 && Math.random() < 0.35 && isPointInVision(target.lat, target.lng)) {
           spawnFloatingText(target.lat, target.lng, '상성!', '#facc15');
         }
-
         if (isPointInVision(u.lat, u.lng)) playSfx(`${u.kind}_fire`);
         st.lasers.push({
           lat1: u.lat, lng1: u.lng, lat2: target.lat, lng2: target.lng,
-          kind: u.kind,
-          color: u.team === 'player' ? '#38bdf8' : '#f87171',
+          kind: u.kind, color: u.team === 'player' ? '#38bdf8' : '#f87171',
           life: u.kind === 'tank' ? 12 : 8
         });
       }
@@ -1035,14 +920,12 @@ function battleLoop() {
       const wp = u.path[0];
       const dist = getDist(u.lat, u.lng, wp.lat, wp.lng);
       if (dist <= u.speed * 1.4) {
-        u.lat = wp.lat;
-        u.lng = wp.lng;
+        u.lat = wp.lat; u.lng = wp.lng;
         if (wp.id !== undefined) u.nodeId = wp.id;
         u.path.shift();
         if (u.path.length === 0) u.forceMove = false;
       } else {
-        const dLat = wp.lat - u.lat;
-        const dLng = wp.lng - u.lng;
+        const dLat = wp.lat - u.lat, dLng = wp.lng - u.lng;
         u.lat += (dLat / dist) * u.speed;
         u.lng += (dLng / dist) * (u.speed / 0.82);
         u.angle = Math.atan2(-dLat, dLng * 0.82);
@@ -1053,12 +936,15 @@ function battleLoop() {
     }
   });
 
-  // 이동이 끝난 유닛들끼리 자연스럽게 진영 전개
   separateOverlappingUnits(st);
 
   const prevCount = st.selectedUnitIds.length;
   st.units = st.units.filter(u => {
     if (u.hp <= 0) {
+      if (st.stats) {
+        if (u.team === 'player') st.stats.pLost++;
+        else st.stats.eLost++;
+      }
       if (isPointInVision(u.lat, u.lng)) {
         spawnExplosion(u.lat, u.lng, u.kind === 'tank' ? 1.35 : 0.95);
         playSfx(`death_${u.kind}`);
@@ -1104,14 +990,8 @@ function battleLoop() {
     return;
   }
 
-  if (isPvpHost && st.frame % 6 === 0) {
-    pushHostBattleState(st, null);
-  }
-
-  if (st.frame % 10 === 0) {
-    updateBattleHUD();
-    updateCursor();
-  }
+  if (isPvpHost && st.frame % 6 === 0) pushHostBattleState(st, null);
+  if (st.frame % 10 === 0) { updateBattleHUD(); updateCursor(); }
   drawBattle();
   drawMinimap();
   battleLoopId = requestAnimationFrame(battleLoop);
@@ -1133,9 +1013,7 @@ function finishBattle(isWin, customDesc = null) {
     currentRegion.status = 'mine';
     currentRegion.owner = '나';
     saveConqueredData();
-    if (typeof syncTerritoryConquestToServer === 'function') {
-      syncTerritoryConquestToServer(currentRegion);
-    }
+    if (typeof syncTerritoryConquestToServer === 'function') syncTerritoryConquestToServer(currentRegion);
     const bonus = getCommanderBonus();
 
     title.textContent = '🏆 정복 성공!';
@@ -1171,18 +1049,14 @@ function confirmExitBattle() {
   playSfx('click');
   document.getElementById('retreatConfirmModal')?.classList.add('hidden');
   const isPvp = (typeof mpState !== 'undefined' && mpState.active);
-  if (isPvp && battleState && !battleState.ended && typeof forfeitPvpBattle === 'function') {
-    forfeitPvpBattle();
-  }
+  if (isPvp && battleState && !battleState.ended && typeof forfeitPvpBattle === 'function') forfeitPvpBattle();
   closeResultAndReturn(isPvp);
 }
 
 function closeResultAndReturn(delayRoomRemove = false) {
   stopBgm();
   cancelAnimationFrame(battleLoopId);
-  if (typeof stopMultiplayerBattleSync === 'function') {
-    stopMultiplayerBattleSync(delayRoomRemove);
-  }
+  if (typeof stopMultiplayerBattleSync === 'function') stopMultiplayerBattleSync(delayRoomRemove);
 
   mode = 'lobby';
   selectedProvince = null;
@@ -1198,20 +1072,15 @@ function closeResultAndReturn(delayRoomRemove = false) {
   if (typeof activeRosterGroup !== 'undefined') activeRosterGroup = null;
   if (typeof syncRosterButtonStates === 'function') syncRosterButtonStates();
 
-  document.getElementById('retreatConfirmModal')?.classList.add('hidden');
-  document.getElementById('resultModal')?.classList.add('hidden');
-  document.getElementById('loadingModal')?.classList.add('hidden');
-  document.getElementById('battleUI')?.classList.add('hidden');
-  document.getElementById('unitCountHud')?.classList.add('hidden');
-  document.getElementById('minimapWrap')?.classList.add('hidden');
-  document.getElementById('baseUpgradePanel')?.classList.add('hidden');
-  document.getElementById('btnFloatingClear')?.classList.add('hidden');
+  ['retreatConfirmModal', 'resultModal', 'loadingModal', 'battleUI', 'unitCountHud',
+   'minimapWrap', 'baseUpgradePanel', 'btnFloatingClear', 'backToNationalBtn'].forEach(id => {
+    document.getElementById(id)?.classList.add('hidden');
+  });
   document.getElementById('btnMinimapToggle')?.classList.remove('active');
   document.getElementById('skillBtn')?.classList.remove('armed');
   document.getElementById('turretBtn')?.classList.remove('armed');
 
   document.getElementById('lobbyUI')?.classList.remove('hidden');
-  document.getElementById('backToNationalBtn')?.classList.add('hidden');
   const hint = document.getElementById('lobbyHint');
   if (hint) hint.textContent = '📡 광역 지역을 터치해 세부 시·군·구를 선택하세요';
   canvas.style.display = 'none';
@@ -1225,13 +1094,7 @@ function closeResultAndReturn(delayRoomRemove = false) {
   setMapCursor('cursor-pan');
   map.setMaxBounds(null);
   map.setMinZoom(4.5);
-  map.jumpTo({
-    center: [127.8, 35.9],
-    zoom: 6.2,
-    pitch: 0,
-    bearing: 0,
-    padding: { top: 0, bottom: 0, left: 0, right: 0 }
-  });
+  map.jumpTo({ center: [127.8, 35.9], zoom: 6.2, pitch: 0, bearing: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 } });
 
   fitKoreaMap(false);
   map.setMaxBounds(KOREA_BOUNDS);
