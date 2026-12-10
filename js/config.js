@@ -1,5 +1,5 @@
 // =========================================================
-// 사실적 Web Audio API + 음성 사운드 엔진 + 지역·유닛 데이터 + 정복 데이터 저장/영토 보너스
+// Web Audio API 효과음 + MP3 음성 엔진 + 지역·유닛 데이터 + 정복 데이터 저장
 // =========================================================
 
 let audioCtx = null;
@@ -8,6 +8,46 @@ let isMuted = false;
 let bgmTimer = null;
 let bgmStep = 0;
 const lastSfxTime = {};
+
+// MP3 음성 파일 목록 (프로젝트 내 sounds/ 폴더에 배치)
+const VOICE_FILES = {
+  marine:     'sounds/marine.mp3',     // "전투 준비 완료"
+  tank:       'sounds/tank.mp3',       // "포격 시작할까요?"
+  fighter:    'sounds/fighter.mp3',    // "제공권 장악할께요"
+  base_spawn: 'sounds/base_spawn.mp3'  // "출동 준비 완료"
+};
+
+const voiceCache = {};
+let currentVoiceAudio = null;
+
+function preloadVoices() {
+  Object.keys(VOICE_FILES).forEach((key) => {
+    if (!voiceCache[key]) {
+      const audio = new Audio(VOICE_FILES[key]);
+      audio.preload = 'auto';
+      voiceCache[key] = audio;
+    }
+  });
+}
+
+function playVoiceMp3(key) {
+  if (isMuted || !VOICE_FILES[key]) return;
+  try {
+    preloadVoices();
+    if (currentVoiceAudio) {
+      currentVoiceAudio.pause();
+      currentVoiceAudio.currentTime = 0;
+    }
+    const audio = voiceCache[key];
+    audio.currentTime = 0;
+    audio.volume = 1.0;
+    currentVoiceAudio = audio;
+    const p = audio.play();
+    if (p && typeof p.catch === 'function') {
+      p.catch(() => {});
+    }
+  } catch (e) {}
+}
 
 function initAudio() {
   if (!audioCtx) {
@@ -22,37 +62,11 @@ function initAudio() {
     const data = noiseBuffer.getChannelData(0);
     for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
   }
+  preloadVoices();
 }
 
-window.addEventListener('touchstart', initAudio, { passive: true });
-window.addEventListener('mousedown', initAudio, { passive: true });
-
-// 스마트폰 브라우저 호환 한국어 음성 출력
-function speakVoiceLine(text, rate = 1.08, pitch = 0.95) {
-  if (isMuted) return;
-  try {
-    if (!('speechSynthesis' in window)) return;
-    const synth = window.speechSynthesis;
-    if (synth.speaking || synth.pending) {
-      synth.cancel();
-    }
-    setTimeout(() => {
-      try {
-        const utter = new SpeechSynthesisUtterance(text);
-        utter.lang = 'ko-KR';
-        utter.rate = rate;
-        utter.pitch = pitch;
-        utter.volume = 1.0;
-
-        const voices = synth.getVoices ? synth.getVoices() : [];
-        const koVoice = voices.find(v => v.lang && v.lang.toLowerCase().startsWith('ko'));
-        if (koVoice) utter.voice = koVoice;
-
-        synth.speak(utter);
-      } catch (e) {}
-    }, 35);
-  } catch (e) {}
-}
+window.addEventListener('touchstart', initAudio, { once: true, passive: true });
+window.addEventListener('mousedown', initAudio, { once: true, passive: true });
 
 function toggleMute() {
   isMuted = !isMuted;
@@ -60,7 +74,10 @@ function toggleMute() {
   if (btn) btn.textContent = isMuted ? '🔇' : '🔊';
   if (isMuted) {
     stopBgm();
-    try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
+    if (currentVoiceAudio) {
+      currentVoiceAudio.pause();
+      currentVoiceAudio.currentTime = 0;
+    }
   } else if (mode === 'battle') {
     startBgm();
   }
@@ -107,6 +124,17 @@ function playPunch(startOffset, duration, startFreq, endFreq, gainVal, oscType =
   gain.connect(audioCtx.destination);
   osc.start(t);
   osc.stop(t + duration + 0.02);
+}
+
+// 본진 전용: 레이더가 회전하며 스캔 핑(Ping)이 울리는 소리
+function playBaseRadarSound() {
+  if (!audioCtx) return;
+  // 1) 레이더 안테나 회전 모터/스윕 사운드
+  playFilteredNoise(0, 0.72, 260, 740, 0.22, 'bandpass', 4.5);
+  playFilteredNoise(0.32, 0.65, 740, 280, 0.18, 'bandpass', 4.5);
+  // 2) 맑고 선명한 소나/레이더 탐지 핑(Ping) 2회
+  playPunch(0.06, 0.42, 1320, 1290, 0.24, 'sine');
+  playPunch(0.46, 0.48, 1320, 1290, 0.16, 'sine');
 }
 
 function playMarineScream() {
@@ -161,57 +189,45 @@ function playSfx(type) {
     if (cooldowns[type] && lastSfxTime[type] && (nowMs - lastSfxTime[type] < cooldowns[type])) return;
     lastSfxTime[type] = nowMs;
 
-    // 1. 병종별 출현(생성) 고유 효과음
+    // 1. 본진에서 유닛 출현(생성) 시: 병종별 효과음 + "출동 준비 완료" MP3
     if (type === 'spawn_marine') {
-      playFilteredNoise(0, 0.05, 3600, 1600, 0.30, 'bandpass', 3.0);
-      playPunch(0, 0.06, 320, 140, 0.28, 'triangle');
-      playPunch(0.07, 0.08, 170, 60, 0.32, 'sine');
-      speakVoiceLine('전투 준비 완료', 1.08, 0.95);
+      playFilteredNoise(0, 0.05, 3600, 1600, 0.26, 'bandpass', 3.0);
+      playPunch(0, 0.06, 320, 140, 0.24, 'triangle');
+      playVoiceMp3('base_spawn');
       return;
     }
     if (type === 'spawn_tank') {
-      // 묵직한 탱크 디젤 엔진 + 금속 궤도 구름 소리 (크게 강조)
-      playPunch(0, 0.65, 78, 32, 0.62, 'sawtooth');
-      playPunch(0.02, 0.60, 115, 48, 0.45, 'triangle');
-      playFilteredNoise(0, 0.68, 560, 130, 0.52, 'lowpass', 1.4);
-      [0.0, 0.08, 0.16, 0.24, 0.32, 0.40, 0.48].forEach((off, idx) => {
-        playPunch(off, 0.075, 175 - idx * 7, 45, 0.48, 'triangle');
-        playFilteredNoise(off, 0.07, 1850, 520, 0.40, 'bandpass', 2.4);
+      playPunch(0, 0.55, 78, 32, 0.45, 'sawtooth');
+      playFilteredNoise(0, 0.58, 560, 130, 0.36, 'lowpass', 1.4);
+      [0.0, 0.09, 0.18, 0.27, 0.36].forEach((off, idx) => {
+        playPunch(off, 0.07, 170 - idx * 8, 45, 0.34, 'triangle');
       });
+      playVoiceMp3('base_spawn');
       return;
     }
     if (type === 'spawn_fighter') {
-      // 전투기 제트 엔진 굉음 + 상공 돌파음 (크게 강조)
-      playFilteredNoise(0, 0.78, 450, 4600, 0.56, 'bandpass', 1.5);
-      playPunch(0, 0.72, 130, 1150, 0.44, 'sawtooth');
-      playFilteredNoise(0.20, 0.58, 4000, 900, 0.48, 'highpass', 1.0);
-      playPunch(0.16, 0.58, 620, 195, 0.34, 'triangle');
+      playFilteredNoise(0, 0.65, 450, 4400, 0.42, 'bandpass', 1.5);
+      playPunch(0, 0.60, 130, 1080, 0.32, 'sawtooth');
+      playVoiceMp3('base_spawn');
       return;
     }
 
-    // 2. 병종별 선택 고유 효과음
+    // 2. 병종별 선택 시: 고유 효과음 + 병종별 대사 MP3
     if (type === 'select_marine') {
-      playPunch(0, 0.07, 540, 820, 0.28, 'triangle');
-      playFilteredNoise(0.05, 0.05, 3400, 1800, 0.24, 'bandpass', 3.0);
-      speakVoiceLine('전투 준비 완료', 1.12, 0.98);
+      playPunch(0, 0.06, 540, 820, 0.22, 'triangle');
+      playVoiceMp3('marine'); // "전투 준비 완료"
       return;
     }
     if (type === 'select_tank') {
-      // 탱크 선택: 포탑 선회 기어 + 묵직한 궤도·엔진 울림
-      playPunch(0, 0.42, 86, 36, 0.58, 'sawtooth');
-      playFilteredNoise(0, 0.45, 520, 140, 0.46, 'lowpass', 1.5);
-      [0.0, 0.09, 0.18, 0.27].forEach((off, idx) => {
-        playPunch(off, 0.075, 190 - idx * 12, 52, 0.44, 'triangle');
-        playFilteredNoise(off, 0.07, 1700, 480, 0.36, 'bandpass', 2.4);
-      });
+      playPunch(0, 0.32, 86, 38, 0.42, 'sawtooth');
+      playFilteredNoise(0, 0.35, 520, 140, 0.32, 'lowpass', 1.5);
+      playVoiceMp3('tank'); // "포격 시작할까요?"
       return;
     }
     if (type === 'select_fighter') {
-      // 전투기 선택: 레이더 락온 + 제트 엔진 상승 비행음
-      playPunch(0, 0.14, 920, 1760, 0.38, 'sawtooth');
-      playFilteredNoise(0.02, 0.52, 1200, 4400, 0.52, 'bandpass', 1.6);
-      playPunch(0.10, 0.44, 340, 1180, 0.36, 'sawtooth');
-      playFilteredNoise(0.22, 0.34, 3600, 1000, 0.40, 'highpass', 1.1);
+      playPunch(0, 0.12, 920, 1760, 0.28, 'sawtooth');
+      playFilteredNoise(0.02, 0.38, 1200, 4200, 0.34, 'bandpass', 1.6);
+      playVoiceMp3('fighter'); // "제공권 장악할께요"
       return;
     }
 
@@ -257,14 +273,9 @@ function playSfx(type) {
       return;
     }
 
-    // 5. 웅장한 본진 선택음 & 폭발 / 건설 / 명령 / UI 효과음
+    // 5. 본진 레이더 회전음 & 폭발 / 건설 / 명령 / UI 효과음
     if (type === 'base') {
-      playPunch(0, 0.75, 82.41, 65.41, 0.42, 'sawtooth');
-      playFilteredNoise(0, 0.45, 420, 180, 0.22, 'lowpass', 1.5);
-      [146.83, 220.00, 293.66, 440.00].forEach((freq, idx) => {
-        playPunch(idx * 0.04, 0.68, freq * 0.98, freq, 0.20, 'triangle');
-        playPunch(idx * 0.04, 0.62, freq, freq * 1.005, 0.11, 'sawtooth');
-      });
+      playBaseRadarSound();
       return;
     }
     if (type === 'explosion') {
