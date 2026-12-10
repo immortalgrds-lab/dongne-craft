@@ -1,5 +1,5 @@
 // =========================================================
-// RTS 전투 루프 (유닛 겹침 방지 + 가로 와이드 시야 + 실시간 1:1 PvP + 업그레이드 + 표준 AI)
+// RTS 전투 루프 (이동 중 겹침 허용 + 이동 완료 후 진영 전개 + 가로 와이드 시야 + PvP + 업그레이드 + 표준 AI)
 // =========================================================
 
 function getLandmarkName(region) {
@@ -629,7 +629,6 @@ function createUnit(team, kind, lat, lng, nodeId) {
   const defMult = upgObj ? (1 + upgObj.def * 0.15) : 1;
   const finalHp = Math.round(s.hp * bonusMult * defMult);
 
-  // 생성 시에도 기존 유닛들과 겹치지 않도록 살짝 오프셋 적용
   const jitterLat = lat + (Math.random() - 0.5) * 0.00008;
   const jitterLng = lng + (Math.random() - 0.5) * 0.00010;
 
@@ -665,11 +664,8 @@ function assignGroupRoadTarget(units, destLat, destLng) {
   const groundUnits = units.filter(u => u.type === 'ground');
   const airUnits = units.filter(u => u.type === 'air');
 
-  airUnits.forEach((u, idx) => {
-    const ang = (Math.PI * 2 * idx) / Math.max(1, airUnits.length);
-    const offLat = destLat + Math.sin(ang) * 0.00012;
-    const offLng = destLng + Math.cos(ang) * 0.00014;
-    u.path = buildAirPathAvoidingBuildings(u.lat, u.lng, offLat, offLng, battleState.tallBuildings);
+  airUnits.forEach((u) => {
+    u.path = buildAirPathAvoidingBuildings(u.lat, u.lng, destLat, destLng, battleState.tallBuildings);
   });
 
   if (groundUnits.length === 0) return;
@@ -695,21 +691,20 @@ function assignGroupRoadTarget(units, destLat, destLng) {
   });
 }
 
-// 이동 중·정지 중 모두 유닛들이 겹치지 않도록 분리력(Separation) 적용
+// 이동 중에는 겹침을 허용하고, 이동이 끝난 유닛들만 자연스럽게 조금씩 벌어지도록 진영 전개
 function separateOverlappingUnits(st) {
-  const list = st.units;
-  for (let i = 0; i < list.length; i++) {
-    const a = list[i];
-    if (a.hp <= 0) continue;
+  const settledUnits = st.units.filter(u => u.hp > 0 && !u.moving && u.path.length === 0);
 
-    for (let j = i + 1; j < list.length; j++) {
-      const b = list[j];
-      if (b.hp <= 0) continue;
+  for (let i = 0; i < settledUnits.length; i++) {
+    const a = settledUnits[i];
+
+    for (let j = i + 1; j < settledUnits.length; j++) {
+      const b = settledUnits[j];
       if (a.type !== b.type) continue;
 
       const minSep = a.type === 'air'
-        ? ((a.radius + b.radius) * 0.0000048)
-        : ((a.radius + b.radius) * 0.0000042);
+        ? ((a.radius + b.radius) * 0.0000044)
+        : ((a.radius + b.radius) * 0.0000038);
 
       const dLat = a.lat - b.lat;
       const dLng = (a.lng - b.lng) * 0.82;
@@ -727,9 +722,9 @@ function separateOverlappingUnits(st) {
         }
 
         const overlap = minSep - dist;
-        const pushFactor = (a.path.length === 0 && b.path.length === 0) ? 0.32 : 0.22;
-        const pushLat = nx * overlap * pushFactor;
-        const pushLng = (ny * overlap * pushFactor) / 0.82;
+        const gentleSpread = 0.08;
+        const pushLat = nx * overlap * gentleSpread;
+        const pushLng = (ny * overlap * gentleSpread) / 0.82;
 
         a.lat += pushLat;
         a.lng += pushLng;
@@ -1058,7 +1053,7 @@ function battleLoop() {
     }
   });
 
-  // 이동·정지 중 유닛 겹침 방지 처리
+  // 이동이 끝난 유닛들끼리 자연스럽게 진영 전개
   separateOverlappingUnits(st);
 
   const prevCount = st.selectedUnitIds.length;
