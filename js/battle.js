@@ -1,5 +1,5 @@
 // =========================================================
-// RTS 전투 루프 (가로 와이드 시야 최적화 + 실시간 1:1 PvP + 부전승 + 업그레이드 + 표준 AI)
+// RTS 전투 루프 (유닛 겹침 방지 + 가로 와이드 시야 + 실시간 1:1 PvP + 업그레이드 + 표준 AI)
 // =========================================================
 
 function getLandmarkName(region) {
@@ -535,7 +535,6 @@ function startBattle(region) {
     document.getElementById('battleUI').classList.remove('hidden');
     document.getElementById('battleRegionName').textContent = region.shortName;
 
-    // 미니맵은 기본적으로 닫아 두고(필요할 때 버튼으로 열기)
     document.getElementById('minimapWrap')?.classList.add('hidden');
     document.getElementById('btnMinimapToggle')?.classList.remove('active');
 
@@ -571,15 +570,15 @@ function startBattle(region) {
     };
 
     if (!isGuest) {
-      createUnit('player', 'marine', pBase.lat - 0.00008, pBase.lng - 0.00010, pBase.nodeId);
-      createUnit('player', 'marine', pBase.lat + 0.00008, pBase.lng - 0.00009, pBase.nodeId);
-      createUnit('player', 'marine', pBase.lat - 0.00008, pBase.lng + 0.00010, pBase.nodeId);
-      createUnit('player', 'tank',   pBase.lat + 0.00010, pBase.lng + 0.00010, pBase.nodeId);
+      createUnit('player', 'marine', pBase.lat - 0.00010, pBase.lng - 0.00012, pBase.nodeId);
+      createUnit('player', 'marine', pBase.lat + 0.00010, pBase.lng - 0.00010, pBase.nodeId);
+      createUnit('player', 'marine', pBase.lat - 0.00010, pBase.lng + 0.00012, pBase.nodeId);
+      createUnit('player', 'tank',   pBase.lat + 0.00012, pBase.lng + 0.00012, pBase.nodeId);
 
-      createUnit('enemy', 'marine', eBase.lat - 0.00008, eBase.lng - 0.00010, eBase.nodeId);
-      createUnit('enemy', 'marine', eBase.lat + 0.00008, eBase.lng - 0.00009, eBase.nodeId);
-      createUnit('enemy', 'marine', eBase.lat - 0.00008, eBase.lng + 0.00010, eBase.nodeId);
-      createUnit('enemy', 'tank',   eBase.lat + 0.00010, eBase.lng + 0.00010, eBase.nodeId);
+      createUnit('enemy', 'marine', eBase.lat - 0.00010, eBase.lng - 0.00012, eBase.nodeId);
+      createUnit('enemy', 'marine', eBase.lat + 0.00010, eBase.lng - 0.00010, eBase.nodeId);
+      createUnit('enemy', 'marine', eBase.lat - 0.00010, eBase.lng + 0.00012, eBase.nodeId);
+      createUnit('enemy', 'tank',   eBase.lat + 0.00012, eBase.lng + 0.00012, eBase.nodeId);
     }
 
     if (isPvp && typeof startMultiplayerBattleSync === 'function') {
@@ -630,10 +629,14 @@ function createUnit(team, kind, lat, lng, nodeId) {
   const defMult = upgObj ? (1 + upgObj.def * 0.15) : 1;
   const finalHp = Math.round(s.hp * bonusMult * defMult);
 
+  // 생성 시에도 기존 유닛들과 겹치지 않도록 살짝 오프셋 적용
+  const jitterLat = lat + (Math.random() - 0.5) * 0.00008;
+  const jitterLng = lng + (Math.random() - 0.5) * 0.00010;
+
   const u = {
     id: nextUnitId++,
     team, kind, type: s.type,
-    lat, lng,
+    lat: jitterLat, lng: jitterLng,
     nodeId,
     path: [],
     attackTargetId: null,
@@ -662,8 +665,11 @@ function assignGroupRoadTarget(units, destLat, destLng) {
   const groundUnits = units.filter(u => u.type === 'ground');
   const airUnits = units.filter(u => u.type === 'air');
 
-  airUnits.forEach(u => {
-    u.path = buildAirPathAvoidingBuildings(u.lat, u.lng, destLat, destLng, battleState.tallBuildings);
+  airUnits.forEach((u, idx) => {
+    const ang = (Math.PI * 2 * idx) / Math.max(1, airUnits.length);
+    const offLat = destLat + Math.sin(ang) * 0.00012;
+    const offLng = destLng + Math.cos(ang) * 0.00014;
+    u.path = buildAirPathAvoidingBuildings(u.lat, u.lng, offLat, offLng, battleState.tallBuildings);
   });
 
   if (groundUnits.length === 0) return;
@@ -687,6 +693,58 @@ function assignGroupRoadTarget(units, destLat, destLng) {
       u.path = [...sharedPath];
     }
   });
+}
+
+// 이동 중·정지 중 모두 유닛들이 겹치지 않도록 분리력(Separation) 적용
+function separateOverlappingUnits(st) {
+  const list = st.units;
+  for (let i = 0; i < list.length; i++) {
+    const a = list[i];
+    if (a.hp <= 0) continue;
+
+    for (let j = i + 1; j < list.length; j++) {
+      const b = list[j];
+      if (b.hp <= 0) continue;
+      if (a.type !== b.type) continue;
+
+      const minSep = a.type === 'air'
+        ? ((a.radius + b.radius) * 0.0000048)
+        : ((a.radius + b.radius) * 0.0000042);
+
+      const dLat = a.lat - b.lat;
+      const dLng = (a.lng - b.lng) * 0.82;
+      const dist = Math.hypot(dLat, dLng);
+
+      if (dist < minSep) {
+        let nx, ny;
+        if (dist > 1e-9) {
+          nx = dLat / dist;
+          ny = dLng / dist;
+        } else {
+          const fallbackAngle = ((a.id * 137 + b.id * 73) % 360) * (Math.PI / 180);
+          nx = Math.cos(fallbackAngle);
+          ny = Math.sin(fallbackAngle);
+        }
+
+        const overlap = minSep - dist;
+        const pushFactor = (a.path.length === 0 && b.path.length === 0) ? 0.32 : 0.22;
+        const pushLat = nx * overlap * pushFactor;
+        const pushLng = (ny * overlap * pushFactor) / 0.82;
+
+        a.lat += pushLat;
+        a.lng += pushLng;
+        b.lat -= pushLat;
+        b.lng -= pushLng;
+
+        if (a.type === 'air' && st.tallBuildings && st.tallBuildings.length > 0) {
+          const sa = snapPointOutsideBuildings(a.lat, a.lng, st.tallBuildings);
+          const sb = snapPointOutsideBuildings(b.lat, b.lng, st.tallBuildings);
+          a.lat = sa.lat; a.lng = sa.lng;
+          b.lat = sb.lat; b.lng = sb.lng;
+        }
+      }
+    }
+  }
 }
 
 function updateBattleHUD() {
@@ -999,6 +1057,9 @@ function battleLoop() {
       u.forceMove = false;
     }
   });
+
+  // 이동·정지 중 유닛 겹침 방지 처리
+  separateOverlappingUnits(st);
 
   const prevCount = st.selectedUnitIds.length;
   st.units = st.units.filter(u => {

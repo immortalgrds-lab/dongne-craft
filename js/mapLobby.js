@@ -65,8 +65,8 @@ function project(lat, lng) {
 }
 
 function getZoomScale() {
-  // 가로 와이드 화면에서 전장이 한눈에 넓게 보이도록 스케일 최적화
-  const baseScale = isMobileEnv() ? 2.35 : 1.55;
+  // 스마트폰에서도 유닛 크기가 크고 명확하게 보이도록 대폭 확대
+  const baseScale = isMobileEnv() ? 3.85 : 1.75;
   return Math.pow(2, map.getZoom() - 17) * baseScale;
 }
 

@@ -1,5 +1,5 @@
 // =========================================================
-// 사실적 Web Audio API 사운드 엔진 + 지역·유닛 데이터 + 정복 데이터 저장/영토 보너스
+// 사실적 Web Audio API + 음성 사운드 엔진 + 지역·유닛 데이터 + 정복 데이터 저장/영토 보너스
 // =========================================================
 
 let audioCtx = null;
@@ -27,12 +27,31 @@ function initAudio() {
 window.addEventListener('touchstart', initAudio, { once: true, passive: true });
 window.addEventListener('mousedown', initAudio, { once: true, passive: true });
 
+function speakVoiceLine(text, rate = 1.08, pitch = 0.95) {
+  if (isMuted) return;
+  try {
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = 'ko-KR';
+      utter.rate = rate;
+      utter.pitch = pitch;
+      utter.volume = 1.0;
+      window.speechSynthesis.speak(utter);
+    }
+  } catch (e) {}
+}
+
 function toggleMute() {
   isMuted = !isMuted;
   const btn = document.getElementById('btnMute');
   if (btn) btn.textContent = isMuted ? '🔇' : '🔊';
-  if (isMuted) stopBgm();
-  else if (mode === 'battle') startBgm();
+  if (isMuted) {
+    stopBgm();
+    try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
+  } else if (mode === 'battle') {
+    startBgm();
+  }
 }
 
 function playFilteredNoise(startOffset, duration, startFreq, endFreq, gainVal, filterType = 'bandpass', qVal = 1.2) {
@@ -133,23 +152,31 @@ function playSfx(type) {
 
     // --- 1. 병종별 출현(생산) 효과음 ---
     if (type === 'spawn_marine') {
-      playFilteredNoise(0, 0.04, 3400, 1400, 0.14, 'bandpass', 3.0);
-      playPunch(0, 0.03, 260, 110, 0.10, 'triangle');
-      playFilteredNoise(0.075, 0.05, 4200, 1800, 0.16, 'bandpass', 3.5);
-      playPunch(0.075, 0.04, 320, 140, 0.11, 'triangle');
+      // 무전기 비프음 + 군화·장비 착지음 + "전투 준비 완료!" 음성
+      playFilteredNoise(0, 0.045, 3600, 1600, 0.24, 'bandpass', 3.2);
+      playPunch(0, 0.05, 310, 140, 0.22, 'triangle');
+      playPunch(0.07, 0.07, 160, 58, 0.28, 'sine');
+      playFilteredNoise(0.07, 0.08, 2200, 900, 0.22, 'bandpass', 2.0);
+      speakVoiceLine('전투 준비 완료!', 1.12, 0.95);
       return;
     }
     if (type === 'spawn_tank') {
-      playPunch(0, 0.14, 90, 38, 0.24, 'triangle');
-      playFilteredNoise(0.02, 0.28, 380, 180, 0.18, 'lowpass', 1.2);
-      playPunch(0.06, 0.26, 48, 86, 0.20, 'sawtooth');
-      playPunch(0.24, 0.18, 86, 62, 0.15, 'triangle');
+      // 묵직한 전차 궤도(Caterpillar) 연속 구름 소리 + 중저음 디젤 엔진음
+      playPunch(0, 0.55, 72, 34, 0.42, 'sawtooth');
+      playFilteredNoise(0, 0.62, 520, 140, 0.36, 'lowpass', 1.4);
+      const trackSteps = [0.0, 0.08, 0.16, 0.24, 0.32, 0.40, 0.48];
+      trackSteps.forEach((off, idx) => {
+        playPunch(off, 0.07, 155 - idx * 6, 46, 0.34, 'triangle');
+        playFilteredNoise(off, 0.065, 1650, 480, 0.26, 'bandpass', 2.6);
+      });
       return;
     }
     if (type === 'spawn_fighter') {
-      playFilteredNoise(0, 0.34, 650, 3400, 0.16, 'bandpass', 2.0);
-      playPunch(0, 0.30, 180, 720, 0.09, 'sawtooth');
-      playFilteredNoise(0.16, 0.22, 2400, 800, 0.12, 'highpass', 0.9);
+      // 전투기 특유의 제트 엔진 굉음 & 상공 돌파음
+      playFilteredNoise(0, 0.72, 420, 4200, 0.38, 'bandpass', 1.6);
+      playPunch(0, 0.68, 120, 980, 0.28, 'sawtooth');
+      playFilteredNoise(0.22, 0.55, 3800, 950, 0.32, 'highpass', 1.1);
+      playPunch(0.18, 0.55, 540, 185, 0.20, 'triangle');
       return;
     }
 
@@ -198,7 +225,17 @@ function playSfx(type) {
       return;
     }
 
-    // --- 4. 폭발 / 건설 / 명령 / UI 효과음 ---
+    // --- 4. 웅장한 본진 선택음 & 폭발 / 건설 / 명령 / UI 효과음 ---
+    if (type === 'base') {
+      // 웅장한 사령부 브라스·심포니 화음 + 저음 임팩트
+      playPunch(0, 0.75, 82.41, 65.41, 0.36, 'sawtooth');
+      playFilteredNoise(0, 0.45, 420, 180, 0.18, 'lowpass', 1.5);
+      [146.83, 220.00, 293.66, 440.00].forEach((freq, idx) => {
+        playPunch(idx * 0.04, 0.68, freq * 0.98, freq, 0.16, 'triangle');
+        playPunch(idx * 0.04, 0.62, freq, freq * 1.005, 0.09, 'sawtooth');
+      });
+      return;
+    }
     if (type === 'explosion') {
       playPunch(0, 0.42, 105, 22, 0.30, 'sine');
       playFilteredNoise(0, 0.55, 680, 90, 0.28, 'lowpass', 0.8);
@@ -226,9 +263,9 @@ function playSfx(type) {
       playPunch(0, 0.06, 180, 95, 0.12, 'triangle');
       return;
     }
-    if (type === 'select' || type === 'base' || type === 'click') {
+    if (type === 'select' || type === 'click') {
       playFilteredNoise(0, 0.028, 2400, 1100, 0.08, 'bandpass', 2.5);
-      playPunch(0, 0.025, type === 'base' ? 140 : 220, 80, 0.07, 'sine');
+      playPunch(0, 0.025, 220, 80, 0.07, 'sine');
       return;
     }
     if (type === 'error') {
@@ -462,12 +499,11 @@ function getCommanderBonus() {
   const count = regions.filter(r => r.status === 'mine').length;
   return {
     count,
-    energy: Math.min(250, count * 25), // 영토 1곳당 시작 에너지 +25 (최대 +250)
-    hpPct: Math.min(50, count * 5)     // 영토 1곳당 아군 유닛 체력 +5% (최대 +50%)
+    energy: Math.min(250, count * 25),
+    hpPct: Math.min(50, count * 5)
   };
 }
 
-// 앱 시작 시 저장된 정복 데이터 자동 복원
 loadConqueredData();
 
 const statusColors = {
