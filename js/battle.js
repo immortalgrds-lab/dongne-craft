@@ -1,5 +1,5 @@
 // =========================================================
-// RTS 전투 루프 (목적지 직선 최단 거리 이동 + 정지 시 겹침 최소화 + 상단 손실 그래프 + PvP + AI)
+// RTS 전투 루프 (목적지 직선 최단 거리 + 이동 중 겹침 허용 / 정지 시 진영 전개 + 실시간 손실 그래프)
 // =========================================================
 
 function getLandmarkName(region) {
@@ -594,8 +594,8 @@ function separateOverlappingUnits(st) {
       if (a.type !== b.type) continue;
 
       const minSep = a.type === 'air'
-        ? ((a.radius + b.radius) * 0.0000046)
-        : ((a.radius + b.radius) * 0.0000040);
+        ? ((a.radius + b.radius) * 0.0000068)
+        : ((a.radius + b.radius) * 0.0000062);
 
       const dLat = a.lat - b.lat;
       const dLng = (a.lng - b.lng) * 0.82;
@@ -613,7 +613,7 @@ function separateOverlappingUnits(st) {
         }
 
         const overlap = minSep - dist;
-        const spreadFactor = 0.14;
+        const spreadFactor = 0.12;
         const pushLat = nx * overlap * spreadFactor;
         const pushLng = (ny * overlap * spreadFactor) / 0.82;
 
@@ -938,12 +938,14 @@ function battleLoop() {
 
   separateOverlappingUnits(st);
 
+  let lossChanged = false;
   const prevCount = st.selectedUnitIds.length;
   st.units = st.units.filter(u => {
     if (u.hp <= 0) {
       if (st.stats) {
         if (u.team === 'player') st.stats.pLost++;
         else st.stats.eLost++;
+        lossChanged = true;
       }
       if (isPointInVision(u.lat, u.lng)) {
         spawnExplosion(u.lat, u.lng, u.kind === 'tank' ? 1.35 : 0.95);
@@ -953,6 +955,7 @@ function battleLoop() {
     }
     return true;
   });
+  if (lossChanged) updateLossGraph(st);
 
   st.turrets = st.turrets.filter(t => {
     if (t.hp <= 0) {
