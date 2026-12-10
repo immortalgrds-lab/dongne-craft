@@ -81,11 +81,11 @@
           <span class="stat-pop hidden">👥<span id="popVal">0</span>/30</span>
         </div>
 
-        <!-- 아군 vs 적군 실시간 손실 막대 그래프 -->
-        <div class="loss-graph-wrap" title="아군 vs 적군 누적 손실 비교">
+        <!-- 아군 vs 적군 실시간 승세 막대 그래프 -->
+        <div class="loss-graph-wrap" title="아군 vs 적군 승세 비교">
           <div class="loss-graph-labels">
-            <span class="lg-p">🔵손실 <b id="pLossVal">0</b></span>
-            <span class="lg-e">🔴손실 <b id="eLossVal">0</b></span>
+            <span class="lg-p">🔵 아군 <b>50%</b></span>
+            <span class="lg-e">🔴 적군 <b>50%</b></span>
           </div>
           <div class="loss-graph-bar">
             <div id="pLossBar" class="loss-bar-p" style="width:50%;"></div>
@@ -175,13 +175,12 @@
         </div>
       </div>
 
-      <!-- 좌측 하단 상시 오픈 부대 선택 바 -->
+      <!-- 좌측 하단 상시 오픈 부대 선택 바 (박스선택 제거됨) -->
       <div id="unitQuickStrip" class="unit-quick-strip">
         <button id="tab-all" class="roster-btn" onclick="toggleRosterGroup('all', this)">전체</button>
         <button id="tab-marine" class="roster-btn" onclick="toggleRosterGroup('marine', this)">보병</button>
         <button id="tab-tank" class="roster-btn" onclick="toggleRosterGroup('tank', this)">탱크</button>
         <button id="tab-fighter" class="roster-btn" onclick="toggleRosterGroup('fighter', this)">전투기</button>
-        <button id="btnTouchBox" class="roster-btn box-btn" onclick="toggleTouchBoxMode()">박스선택</button>
         <button id="btnFloatingClear" class="roster-btn clear-btn hidden" onclick="clearSelection()">개별선택</button>
       </div>
 
