@@ -1,5 +1,5 @@
 // =========================================================
-// 와이드 뷰포트 캔버스, 슬림 고층 3D 방어 타워·사령부(미선택 사각 점선)·유닛(미선택 사각 점선 / 선택 원 점선), 미니맵
+// 와이드 뷰포트 캔버스, 슬림 고층 3D 방어 타워·사령부·유닛(정지된 점선원/사각) 렌더링, 미니맵
 // =========================================================
 
 const viewportEl = document.getElementById('gameViewport');
@@ -335,7 +335,7 @@ function drawTurretShape(t, pt, frame, scale, tilt, squashY) {
   ctx.restore();
 }
 
-// 대형 2단 3D 장갑 사령부 기지 (아군 미선택 시 사각 점선 표시, 선택 시 링 강조)
+// 대형 2단 3D 장갑 사령부 기지 (미선택 사각 점선 / 선택 정지된 원 점선)
 function drawBaseShape(b, pt, frame, isSelected, scale, tilt, squashY) {
   const isPlayer = (b.team === 'player');
   const accent = isPlayer ? '#38bdf8' : '#ef4444';
@@ -355,9 +355,9 @@ function drawBaseShape(b, pt, frame, isSelected, scale, tilt, squashY) {
     ctx.save();
     ctx.scale(1, squashY);
     if (isSelected) {
-      const pulse = 3 + Math.sin(frame * 0.16) * 2.8;
+      // 선택된 아군 본진: 움직이지 않고 가만히 정지된 노란색 원 점선
       ctx.beginPath();
-      ctx.arc(0, 0, 56 + pulse, 0, Math.PI * 2);
+      ctx.arc(0, 0, 56, 0, Math.PI * 2);
       ctx.setLineDash([6, 4]);
       ctx.strokeStyle = '#facc15';
       ctx.lineWidth = 3.4;
@@ -366,7 +366,7 @@ function drawBaseShape(b, pt, frame, isSelected, scale, tilt, squashY) {
       ctx.fillStyle = 'rgba(250, 204, 21, 0.18)';
       ctx.fill();
     } else {
-      // 미선택 아군 본진: 사각 점선 선택 영역
+      // 미선택 아군 본진: 정지된 사각 점선
       ctx.strokeStyle = 'rgba(56, 189, 248, 0.92)';
       ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
       ctx.lineWidth = 2.2;
@@ -589,7 +589,7 @@ function drawBaseShape(b, pt, frame, isSelected, scale, tilt, squashY) {
   ctx.restore();
 }
 
-// 미선택 아군 유닛: 사각 점선 / 선택된 아군 유닛: 원 점선 강조
+// 미선택 아군 유닛: 정지된 사각 점선 / 선택된 아군 유닛: 정지된 원 점선
 function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY) {
   const isPlayer = (u.team === 'player');
   const atkLv = (isPlayer && battleState && battleState.upgrades) ? battleState.upgrades.atk : 0;
@@ -606,8 +606,7 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
   if (isMaxElite) {
     ctx.save();
     ctx.scale(1, squashY);
-    const auraPulse = 2 + Math.sin(frame * 0.14) * 2.2;
-    const auraR = u.radius + 11 + auraPulse;
+    const auraR = u.radius + 13;
     const auraGrad = ctx.createRadialGradient(0, 0, u.radius * 0.4, 0, 0, auraR);
     auraGrad.addColorStop(0, 'rgba(250, 204, 21, 0.34)');
     auraGrad.addColorStop(0.7, 'rgba(245, 158, 11, 0.16)');
@@ -629,12 +628,11 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
     ctx.restore();
   }
 
-  // 아군 유닛: 선택 시 원 점선 / 미선택 시 사각 점선
+  // 아군 유닛: 선택 시 움직이지 않는 정지된 원 점선 / 미선택 시 정지된 사각 점선
   ctx.save();
   ctx.scale(1, squashY);
   if (isPlayer && isSelected) {
-    const pulse = 2.2 + Math.sin(frame * 0.18) * 2.0;
-    const circleR = u.radius + 10 + pulse;
+    const circleR = u.radius + 11;
     ctx.beginPath();
     ctx.arc(0, 0, circleR, 0, Math.PI * 2);
     ctx.setLineDash([5, 3]);
