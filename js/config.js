@@ -14,7 +14,7 @@ function initAudio() {
     audioCtx = new (window.AudioContext || window.webkitAudioContext)();
   }
   if (audioCtx.state === 'suspended') {
-    audioCtx.resume();
+    audioCtx.resume().catch(() => {});
   }
   if (!noiseBuffer && audioCtx) {
     const bufferSize = audioCtx.sampleRate * 1.5;
@@ -24,21 +24,33 @@ function initAudio() {
   }
 }
 
-window.addEventListener('touchstart', initAudio, { once: true, passive: true });
-window.addEventListener('mousedown', initAudio, { once: true, passive: true });
+window.addEventListener('touchstart', initAudio, { passive: true });
+window.addEventListener('mousedown', initAudio, { passive: true });
 
+// 스마트폰 브라우저 호환 한국어 음성 출력
 function speakVoiceLine(text, rate = 1.08, pitch = 0.95) {
   if (isMuted) return;
   try {
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = 'ko-KR';
-      utter.rate = rate;
-      utter.pitch = pitch;
-      utter.volume = 1.0;
-      window.speechSynthesis.speak(utter);
+    if (!('speechSynthesis' in window)) return;
+    const synth = window.speechSynthesis;
+    if (synth.speaking || synth.pending) {
+      synth.cancel();
     }
+    setTimeout(() => {
+      try {
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = 'ko-KR';
+        utter.rate = rate;
+        utter.pitch = pitch;
+        utter.volume = 1.0;
+
+        const voices = synth.getVoices ? synth.getVoices() : [];
+        const koVoice = voices.find(v => v.lang && v.lang.toLowerCase().startsWith('ko'));
+        if (koVoice) utter.voice = koVoice;
+
+        synth.speak(utter);
+      } catch (e) {}
+    }, 35);
   } catch (e) {}
 }
 
@@ -68,14 +80,14 @@ function playFilteredNoise(startOffset, duration, startFreq, endFreq, gainVal, f
 
   const gain = audioCtx.createGain();
   gain.gain.setValueAtTime(0.001, t);
-  gain.gain.linearRampToValueAtTime(gainVal, t + Math.min(0.006, duration * 0.2));
+  gain.gain.linearRampToValueAtTime(gainVal, t + Math.min(0.008, duration * 0.2));
   gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
 
   src.connect(filter);
   filter.connect(gain);
   gain.connect(audioCtx.destination);
   src.start(t);
-  src.stop(t + duration + 0.01);
+  src.stop(t + duration + 0.02);
 }
 
 function playPunch(startOffset, duration, startFreq, endFreq, gainVal, oscType = 'sine') {
@@ -88,16 +100,15 @@ function playPunch(startOffset, duration, startFreq, endFreq, gainVal, oscType =
   osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t + duration);
 
   gain.gain.setValueAtTime(0.001, t);
-  gain.gain.linearRampToValueAtTime(gainVal, t + 0.005);
+  gain.gain.linearRampToValueAtTime(gainVal, t + 0.006);
   gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
 
   osc.connect(gain);
   gain.connect(audioCtx.destination);
   osc.start(t);
-  osc.stop(t + duration + 0.01);
+  osc.stop(t + duration + 0.02);
 }
 
-// 보병 사망 비명("으아악~") 음성 포먼트 합성
 function playMarineScream() {
   if (!audioCtx) return;
   const t = audioCtx.currentTime;
@@ -150,41 +161,62 @@ function playSfx(type) {
     if (cooldowns[type] && lastSfxTime[type] && (nowMs - lastSfxTime[type] < cooldowns[type])) return;
     lastSfxTime[type] = nowMs;
 
-    // --- 1. 병종별 출현(생산) 효과음 ---
+    // 1. 병종별 출현(생성) 고유 효과음
     if (type === 'spawn_marine') {
-      // 무전기 비프음 + 군화·장비 착지음 + "전투 준비 완료!" 음성
-      playFilteredNoise(0, 0.045, 3600, 1600, 0.24, 'bandpass', 3.2);
-      playPunch(0, 0.05, 310, 140, 0.22, 'triangle');
-      playPunch(0.07, 0.07, 160, 58, 0.28, 'sine');
-      playFilteredNoise(0.07, 0.08, 2200, 900, 0.22, 'bandpass', 2.0);
-      speakVoiceLine('전투 준비 완료!', 1.12, 0.95);
+      playFilteredNoise(0, 0.05, 3600, 1600, 0.30, 'bandpass', 3.0);
+      playPunch(0, 0.06, 320, 140, 0.28, 'triangle');
+      playPunch(0.07, 0.08, 170, 60, 0.32, 'sine');
+      speakVoiceLine('전투 준비 완료', 1.08, 0.95);
       return;
     }
     if (type === 'spawn_tank') {
-      // 묵직한 전차 궤도(Caterpillar) 연속 구름 소리 + 중저음 디젤 엔진음
-      playPunch(0, 0.55, 72, 34, 0.42, 'sawtooth');
-      playFilteredNoise(0, 0.62, 520, 140, 0.36, 'lowpass', 1.4);
-      const trackSteps = [0.0, 0.08, 0.16, 0.24, 0.32, 0.40, 0.48];
-      trackSteps.forEach((off, idx) => {
-        playPunch(off, 0.07, 155 - idx * 6, 46, 0.34, 'triangle');
-        playFilteredNoise(off, 0.065, 1650, 480, 0.26, 'bandpass', 2.6);
+      // 묵직한 탱크 디젤 엔진 + 금속 궤도 구름 소리 (크게 강조)
+      playPunch(0, 0.65, 78, 32, 0.62, 'sawtooth');
+      playPunch(0.02, 0.60, 115, 48, 0.45, 'triangle');
+      playFilteredNoise(0, 0.68, 560, 130, 0.52, 'lowpass', 1.4);
+      [0.0, 0.08, 0.16, 0.24, 0.32, 0.40, 0.48].forEach((off, idx) => {
+        playPunch(off, 0.075, 175 - idx * 7, 45, 0.48, 'triangle');
+        playFilteredNoise(off, 0.07, 1850, 520, 0.40, 'bandpass', 2.4);
       });
       return;
     }
     if (type === 'spawn_fighter') {
-      // 전투기 특유의 제트 엔진 굉음 & 상공 돌파음
-      playFilteredNoise(0, 0.72, 420, 4200, 0.38, 'bandpass', 1.6);
-      playPunch(0, 0.68, 120, 980, 0.28, 'sawtooth');
-      playFilteredNoise(0.22, 0.55, 3800, 950, 0.32, 'highpass', 1.1);
-      playPunch(0.18, 0.55, 540, 185, 0.20, 'triangle');
+      // 전투기 제트 엔진 굉음 + 상공 돌파음 (크게 강조)
+      playFilteredNoise(0, 0.78, 450, 4600, 0.56, 'bandpass', 1.5);
+      playPunch(0, 0.72, 130, 1150, 0.44, 'sawtooth');
+      playFilteredNoise(0.20, 0.58, 4000, 900, 0.48, 'highpass', 1.0);
+      playPunch(0.16, 0.58, 620, 195, 0.34, 'triangle');
       return;
     }
 
-    // --- 2. 병종별 사망(파괴) 효과음 ---
-    if (type === 'death_marine') {
-      playMarineScream();
+    // 2. 병종별 선택 고유 효과음
+    if (type === 'select_marine') {
+      playPunch(0, 0.07, 540, 820, 0.28, 'triangle');
+      playFilteredNoise(0.05, 0.05, 3400, 1800, 0.24, 'bandpass', 3.0);
+      speakVoiceLine('전투 준비 완료', 1.12, 0.98);
       return;
     }
+    if (type === 'select_tank') {
+      // 탱크 선택: 포탑 선회 기어 + 묵직한 궤도·엔진 울림
+      playPunch(0, 0.42, 86, 36, 0.58, 'sawtooth');
+      playFilteredNoise(0, 0.45, 520, 140, 0.46, 'lowpass', 1.5);
+      [0.0, 0.09, 0.18, 0.27].forEach((off, idx) => {
+        playPunch(off, 0.075, 190 - idx * 12, 52, 0.44, 'triangle');
+        playFilteredNoise(off, 0.07, 1700, 480, 0.36, 'bandpass', 2.4);
+      });
+      return;
+    }
+    if (type === 'select_fighter') {
+      // 전투기 선택: 레이더 락온 + 제트 엔진 상승 비행음
+      playPunch(0, 0.14, 920, 1760, 0.38, 'sawtooth');
+      playFilteredNoise(0.02, 0.52, 1200, 4400, 0.52, 'bandpass', 1.6);
+      playPunch(0.10, 0.44, 340, 1180, 0.36, 'sawtooth');
+      playFilteredNoise(0.22, 0.34, 3600, 1000, 0.40, 'highpass', 1.1);
+      return;
+    }
+
+    // 3. 병종별 사망(파괴) 효과음
+    if (type === 'death_marine') { playMarineScream(); return; }
     if (type === 'death_tank') {
       playFilteredNoise(0, 0.12, 2600, 700, 0.20, 'bandpass', 2.8);
       playPunch(0.05, 0.55, 110, 20, 0.34, 'sine');
@@ -199,7 +231,7 @@ function playSfx(type) {
       return;
     }
 
-    // --- 3. 병종별 발사 효과음 ---
+    // 4. 병종별 발사 효과음
     if (type === 'marine_fire') {
       [0, 0.045, 0.09].forEach(off => {
         playFilteredNoise(off, 0.038, 2800, 600, 0.11, 'bandpass', 1.4);
@@ -225,14 +257,13 @@ function playSfx(type) {
       return;
     }
 
-    // --- 4. 웅장한 본진 선택음 & 폭발 / 건설 / 명령 / UI 효과음 ---
+    // 5. 웅장한 본진 선택음 & 폭발 / 건설 / 명령 / UI 효과음
     if (type === 'base') {
-      // 웅장한 사령부 브라스·심포니 화음 + 저음 임팩트
-      playPunch(0, 0.75, 82.41, 65.41, 0.36, 'sawtooth');
-      playFilteredNoise(0, 0.45, 420, 180, 0.18, 'lowpass', 1.5);
+      playPunch(0, 0.75, 82.41, 65.41, 0.42, 'sawtooth');
+      playFilteredNoise(0, 0.45, 420, 180, 0.22, 'lowpass', 1.5);
       [146.83, 220.00, 293.66, 440.00].forEach((freq, idx) => {
-        playPunch(idx * 0.04, 0.68, freq * 0.98, freq, 0.16, 'triangle');
-        playPunch(idx * 0.04, 0.62, freq, freq * 1.005, 0.09, 'sawtooth');
+        playPunch(idx * 0.04, 0.68, freq * 0.98, freq, 0.20, 'triangle');
+        playPunch(idx * 0.04, 0.62, freq, freq * 1.005, 0.11, 'sawtooth');
       });
       return;
     }
@@ -288,7 +319,6 @@ function playSfx(type) {
   } catch (e) {}
 }
 
-// 밀리터리 RTS 스타일 배경음악 (16박자 드럼 + 베이스 + 브라스 멜로디)
 function playBgmNote(freq, dur, gainVal, type = 'sawtooth', cutoff = 900) {
   if (!audioCtx) return;
   const t = audioCtx.currentTime;
@@ -326,19 +356,10 @@ function startBgm() {
     try {
       initAudio();
       const s = bgmStep % 16;
-
-      if (s === 0 || s === 4 || s === 8 || s === 12 || s === 14) {
-        playPunch(0, 0.16, 95, 32, 0.11, 'sine');
-      }
-      if (s === 2 || s === 6 || s === 10 || s === 14 || s === 15) {
-        playFilteredNoise(0, 0.06, 2100, 650, 0.038, 'bandpass', 1.8);
-      }
-      playBgmNote(bassNotes[s], 0.21, 0.055, 'triangle', 480);
-
-      if (leadNotes[s] > 0) {
-        playBgmNote(leadNotes[s], 0.26, 0.032, 'sawtooth', 1100);
-      }
-
+      if (s === 0 || s === 4 || s === 8 || s === 12 || s === 14) playPunch(0, 0.16, 95, 32, 0.09, 'sine');
+      if (s === 2 || s === 6 || s === 10 || s === 14 || s === 15) playFilteredNoise(0, 0.06, 2100, 650, 0.032, 'bandpass', 1.8);
+      playBgmNote(bassNotes[s], 0.21, 0.045, 'triangle', 480);
+      if (leadNotes[s] > 0) playBgmNote(leadNotes[s], 0.26, 0.026, 'sawtooth', 1100);
       bgmStep++;
     } catch (e) {}
   }, 220);
@@ -365,7 +386,6 @@ function getDist(lat1, lng1, lat2, lng2) {
   return Math.hypot(dLat, dLng);
 }
 
-// 광역 지역 -> 하위 시/군/구 계층 데이터
 const provinces = [
   {
     id: 'seoul', shortName: '서울', name: '서울특별시',
@@ -467,9 +487,6 @@ const provinces = [
 
 const regions = provinces.flatMap(p => p.subRegions);
 
-// =========================================================
-// 정복 데이터 자동 저장(localStorage) & 영토 보너스 계산
-// =========================================================
 const SAVE_KEY = 'dongne_craft_conquered_v1';
 
 function saveConqueredData() {

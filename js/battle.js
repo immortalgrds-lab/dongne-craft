@@ -1,5 +1,5 @@
 // =========================================================
-// RTS 전투 루프 (목적지 직선 최단 거리 + 이동 중 겹침 허용 / 정지 시 진영 전개 + 실시간 손실 그래프)
+// RTS 전투 루프 (목적지 직선 최단 거리 + 이동 중 겹침 허용 / 정지 시 진영 전개 + 아군/적군 승세 그래프)
 // =========================================================
 
 function getLandmarkName(region) {
@@ -231,9 +231,6 @@ function applyHostStateOnGuest(snap) {
     st.landmark.empty = !!snap.lm.empty;
   }
 
-  const prevAlivePlayer = st.units.filter(u => u.team === 'player').length;
-  const prevAliveEnemy = st.units.filter(u => u.team === 'enemy').length;
-
   st.units = (snap.units || []).map(arr => {
     const kind = KIND_LIST[arr[2]] || 'marine';
     const spec = UNIT_SPECS[kind];
@@ -244,13 +241,6 @@ function applyHostStateOnGuest(snap) {
       path: [], attackTargetId: null
     };
   });
-
-  const curAlivePlayer = st.units.filter(u => u.team === 'player').length;
-  const curAliveEnemy = st.units.filter(u => u.team === 'enemy').length;
-  if (st.stats) {
-    if (curAlivePlayer < prevAlivePlayer) st.stats.pLost += (prevAlivePlayer - curAlivePlayer);
-    if (curAliveEnemy < prevAliveEnemy) st.stats.eLost += (prevAliveEnemy - curAliveEnemy);
-  }
 
   st.turrets = (snap.turrets || []).map(arr => ({
     id: arr[0], team: arr[1] === 1 ? 'player' : 'enemy',
@@ -491,7 +481,6 @@ function startBattle(region) {
       visualBounds,
       pBase, eBase, landmark, roadGraph, tallBuildings,
       units: [], turrets: [], lasers: [], effects: [], explosions: [], floatingTexts: [],
-      stats: { pSpawned: 0, pLost: 0, eSpawned: 0, eLost: 0 },
       frame: 0, ended: false
     };
 
@@ -547,11 +536,6 @@ function createUnit(team, kind, lat, lng, nodeId) {
   const upgObj = (team === 'player') ? battleState?.upgrades : battleState?.enemyUpgrades;
   const defMult = upgObj ? (1 + upgObj.def * 0.15) : 1;
   const finalHp = Math.round(s.hp * bonusMult * defMult);
-
-  if (battleState && battleState.stats) {
-    if (team === 'player') battleState.stats.pSpawned++;
-    else battleState.stats.eSpawned++;
-  }
 
   const u = {
     id: nextUnitId++, team, kind, type: s.type,
@@ -631,30 +615,41 @@ function separateOverlappingUnits(st) {
   }
 }
 
-// 상단 아군 vs 적군 누적 손실 막대 그래프 갱신
+// 상단 아군 vs 적군 승세(유리함) 막대 그래프 갱신: 유리한 쪽 색상이 더 넓게 표시됨
 function updateLossGraph(st) {
   const pBar = document.getElementById('pLossBar');
   const eBar = document.getElementById('eLossBar');
-  const pVal = document.getElementById('pLossVal');
-  const eVal = document.getElementById('eLossVal');
+  const pLabel = document.querySelector('.lg-p');
+  const eLabel = document.querySelector('.lg-e');
   if (!pBar || !eBar) return;
 
-  const stats = st.stats || { pLost: 0, eLost: 0 };
-  const pLost = stats.pLost || 0;
-  const eLost = stats.eLost || 0;
+  let pPower = Math.max(0, st.pBase.hp);
+  let ePower = Math.max(0, st.eBase.hp);
 
-  if (pVal) pVal.textContent = pLost;
-  if (eVal) eVal.textContent = eLost;
+  st.units.forEach(u => {
+    if (u.hp <= 0) return;
+    if (u.team === 'player') pPower += u.hp * 1.4;
+    else ePower += u.hp * 1.4;
+  });
 
-  const totalLost = pLost + eLost;
-  if (totalLost === 0) {
-    pBar.style.width = '50%';
-    eBar.style.width = '50%';
-  } else {
-    const pPct = Math.max(8, Math.min(92, Math.round((pLost / totalLost) * 100)));
-    pBar.style.width = `${pPct}%`;
-    eBar.style.width = `${100 - pPct}%`;
-  }
+  st.turrets.forEach(t => {
+    if (t.hp <= 0) return;
+    if (t.team === 'player') pPower += t.hp * 0.7;
+    else ePower += t.hp * 0.7;
+  });
+
+  if (st.landmark.owner === 'player') pPower += 200;
+  else if (st.landmark.owner === 'enemy') ePower += 200;
+
+  const total = Math.max(1, pPower + ePower);
+  const pPct = Math.max(5, Math.min(95, Math.round((pPower / total) * 100)));
+  const ePct = 100 - pPct;
+
+  pBar.style.width = `${pPct}%`;
+  eBar.style.width = `${ePct}%`;
+
+  if (pLabel) pLabel.innerHTML = `🔵 아군 <b>${pPct}%</b>`;
+  if (eLabel) eLabel.innerHTML = `🔴 적군 <b>${ePct}%</b>`;
 }
 
 function updateBattleHUD() {
@@ -938,15 +933,9 @@ function battleLoop() {
 
   separateOverlappingUnits(st);
 
-  let lossChanged = false;
   const prevCount = st.selectedUnitIds.length;
   st.units = st.units.filter(u => {
     if (u.hp <= 0) {
-      if (st.stats) {
-        if (u.team === 'player') st.stats.pLost++;
-        else st.stats.eLost++;
-        lossChanged = true;
-      }
       if (isPointInVision(u.lat, u.lng)) {
         spawnExplosion(u.lat, u.lng, u.kind === 'tank' ? 1.35 : 0.95);
         playSfx(`death_${u.kind}`);
@@ -955,7 +944,6 @@ function battleLoop() {
     }
     return true;
   });
-  if (lossChanged) updateLossGraph(st);
 
   st.turrets = st.turrets.filter(t => {
     if (t.hp <= 0) {
