@@ -1,5 +1,5 @@
 // =========================================================
-// PC 마우스 + 모바일 양손 동시 터치 조작 (목적지 최단 거리 이동 + 유닛 생성/선택 고유 사운드)
+// PC 마우스 + 모바일 양손 동시 터치 조작 (본진 선택 시 개별선택 해제 + 유닛 바로 선택 가능)
 // =========================================================
 
 const mapEl = document.getElementById('map');
@@ -40,7 +40,6 @@ function isPvpGuest() {
   return typeof mpState !== 'undefined' && mpState.active && mpState.role === 'guest';
 }
 
-// 선택된 유닛(단일·부대·박스·전체)의 고유 선택 사운드 재생
 function playUnitSelectSfx(unitIds) {
   if (!Array.isArray(unitIds) || unitIds.length === 0 || !battleState) {
     playSfx('select');
@@ -84,15 +83,18 @@ function syncRosterButtonStates() {
     const btn = document.getElementById(`tab-${g}`);
     if (btn) btn.classList.toggle('selected', activeRosterGroup === g);
   });
-  const boxBtn = document.getElementById('btnTouchBox');
-  if (boxBtn) boxBtn.classList.toggle('selected', touchBoxMode);
 }
 
 function selectPlayerBaseImmediate() {
   battleState.baseSelected = true;
   battleState.selectedUnitIds = [];
+  battleState.airstrikeArmed = false;
+  battleState.turretArmed = false;
+  touchBoxMode = false;
   activeRosterGroup = null;
   lastUnitTap = { kind: null, time: 0 };
+  document.getElementById('skillBtn')?.classList.remove('armed');
+  document.getElementById('turretBtn')?.classList.remove('armed');
   syncRosterButtonStates();
   playSfx('base');
   battleState.effects.push({
@@ -135,7 +137,7 @@ function updateCursor(pt) {
   if (isPanningMap) { setMapCursor('cursor-panning'); return; }
   if (battleState.airstrikeArmed) { setMapCursor('cursor-airstrike'); return; }
   if (battleState.turretArmed) { setMapCursor('cursor-turret'); return; }
-  if (touchBoxMode || (dragBox && dragBox.active)) { setMapCursor('cursor-box'); return; }
+  if (dragBox && dragBox.active) { setMapCursor('cursor-box'); return; }
 
   const hasUnitsSelected = battleState.selectedUnitIds.length > 0;
   const s = getZoomScale();
@@ -161,7 +163,7 @@ function updateCursor(pt) {
         return;
       }
     }
-    if (!hasUnitsSelected && !battleState.baseSelected) {
+    if (!hasUnitsSelected) {
       let bestPlayer = null;
       let bestDist = unitHitR;
       for (const u of battleState.units) {
@@ -180,20 +182,6 @@ function updateCursor(pt) {
   if (battleState.baseSelected) { setMapCursor('cursor-rally'); return; }
   if (hasUnitsSelected) { setMapCursor('cursor-move'); return; }
   setMapCursor('cursor-select');
-}
-
-function toggleTouchBoxMode() {
-  if (!battleState || battleState.ended) return;
-  battleState.turretArmed = false;
-  battleState.airstrikeArmed = false;
-  document.getElementById('turretBtn')?.classList.remove('armed');
-  document.getElementById('skillBtn')?.classList.remove('armed');
-
-  touchBoxMode = !touchBoxMode;
-  if (touchBoxMode) activeRosterGroup = null;
-  syncRosterButtonStates();
-  playSfx('click');
-  updateGuideText();
 }
 
 function clearSelection() {
@@ -215,13 +203,13 @@ function clearSelection() {
 
 function updateGuideText(showToast = true) {
   if (!battleState) return;
-  const hasSelection = battleState.baseSelected ||
-    battleState.selectedUnitIds.length > 0 ||
-    battleState.airstrikeArmed ||
-    battleState.turretArmed ||
-    touchBoxMode;
 
-  document.getElementById('btnFloatingClear')?.classList.toggle('hidden', !hasSelection);
+  // 본진 선택 시에는 '개별선택' 버튼을 숨김(해제) 처리
+  const showClearBtn = battleState.selectedUnitIds.length > 0 ||
+    battleState.airstrikeArmed ||
+    battleState.turretArmed;
+
+  document.getElementById('btnFloatingClear')?.classList.toggle('hidden', !showClearBtn);
 
   const showBaseUpg = battleState.baseSelected && !battleState.airstrikeArmed && !battleState.turretArmed;
   document.getElementById('baseUpgradePanel')?.classList.toggle('hidden', !showBaseUpg);
@@ -231,10 +219,8 @@ function updateGuideText(showToast = true) {
       showBattleToast('🚀 공습할 목표를 터치하세요!', 'red');
     } else if (battleState.turretArmed) {
       showBattleToast('🗼 시야 내 도로를 터치해 포탑 건설!', 'green');
-    } else if (touchBoxMode) {
-      showBattleToast('📦 화면을 드래그해 유닛을 묶어 선택!', 'green');
     } else if (battleState.baseSelected) {
-      showBattleToast('🏠 사령부 선택됨 · 업그레이드 / 맵 터치: 집결지', 'blue');
+      showBattleToast('🏠 사령부 선택됨 · 업그레이드 / 빈 땅 터치: 집결지', 'blue');
     } else if (battleState.selectedUnitIds.length > 0) {
       if (battleState.selectedUnitIds.length === 1) {
         const u = battleState.units.find(x => x.id === battleState.selectedUnitIds[0]);
@@ -461,11 +447,7 @@ mapContainer.addEventListener('touchstart', (e) => {
     const t = mt[0];
     const lx = t.clientX - rect.left;
     const ly = t.clientY - rect.top;
-    const isArmed = battleState.turretArmed || battleState.airstrikeArmed;
-    const modeType = (!isArmed && touchBoxMode) ? 'box' : 'pan';
-
-    touchState = { type: modeType, startX: lx, startY: ly, lastX: lx, lastY: ly, moved: false };
-    if (modeType === 'box') dragBox = { startX: lx, startY: ly, curX: lx, curY: ly, active: false };
+    touchState = { type: 'pan', startX: lx, startY: ly, lastX: lx, lastY: ly, moved: false };
   } else if (mt.length === 2) {
     dragBox = null;
     const t1 = mt[0], t2 = mt[1];
@@ -503,11 +485,7 @@ mapContainer.addEventListener('touchmove', (e) => {
     const moveThreshold = (battleState.turretArmed || battleState.airstrikeArmed) ? 16 : 8;
     if (!touchState.moved && Math.hypot(lx - touchState.startX, ly - touchState.startY) > moveThreshold) touchState.moved = true;
 
-    if (touchState.type === 'box' && dragBox) {
-      dragBox.curX = lx;
-      dragBox.curY = ly;
-      if (touchState.moved) dragBox.active = true;
-    } else if (touchState.type === 'pan' && touchState.moved) {
+    if (touchState.type === 'pan' && touchState.moved) {
       map.panBy([-(lx - touchState.lastX), -(ly - touchState.lastY)], { animate: false });
     }
     touchState.lastX = lx;
@@ -520,13 +498,7 @@ mapContainer.addEventListener('touchend', (e) => {
   if (mode !== 'battle' || !battleState || battleState.ended || !touchState) return;
 
   if (e.targetTouches.length === 0) {
-    if (touchState.type === 'box') {
-      if (dragBox && dragBox.active) applyDragBoxSelection(dragBox);
-      dragBox = null;
-      touchBoxMode = false;
-      syncRosterButtonStates();
-      updateGuideText(false);
-    } else if (touchState.type === 'pan' && !touchState.moved) {
+    if (touchState.type === 'pan' && !touchState.moved) {
       handleMobileTap({ x: touchState.startX, y: touchState.startY });
     }
     touchState = null;
@@ -545,11 +517,13 @@ function handleMobileTap(clickPt) {
     return;
   }
 
-  if (battleState.baseSelected || battleState.selectedUnitIds.length > 0) {
+  // 유닛이 선택된 상태에서는 이동/공격 명령을 우선 실행
+  if (battleState.selectedUnitIds.length > 0) {
     handleBattleRightClick(clickPt);
     return;
   }
 
+  // 미선택 또는 본진 선택 상태에서는 아군 유닛을 누르면 바로 개별 선택
   const unitHitR = Math.max(30, 28 * s);
   const hitUnits = [];
   for (const u of battleState.units) {
@@ -568,6 +542,12 @@ function handleMobileTap(clickPt) {
     playSfx(`select_${topHitUnit.kind}`);
     battleState.effects.push({ lat: topHitUnit.lat, lng: topHitUnit.lng, color: '#facc15', r: 8, maxR: 26, alpha: 1 });
     updateGuideText();
+    return;
+  }
+
+  // 본진 선택 상태에서 빈 땅을 누르면 집결지 설정
+  if (battleState.baseSelected) {
+    handleBattleRightClick(clickPt);
   }
 }
 
@@ -737,7 +717,7 @@ map.on('click', (e) => {
     return;
   }
 
-  if (battleState.baseSelected || battleState.selectedUnitIds.length > 0) {
+  if (battleState.selectedUnitIds.length > 0) {
     handleBattleRightClick(clickPt);
     return;
   }
@@ -760,6 +740,11 @@ map.on('click', (e) => {
     playSfx(`select_${pick.kind}`);
     battleState.effects.push({ lat: pick.lat, lng: pick.lng, color: '#facc15', r: 8, maxR: 26, alpha: 1 });
     updateGuideText();
+    return;
+  }
+
+  if (battleState.baseSelected) {
+    handleBattleRightClick(clickPt);
   }
 });
 
