@@ -725,7 +725,8 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
 }
 .roster-btn.selected { background: linear-gradient(135deg, #0284c7, #059669); border: 2px solid #fef08a; color: #ffffff; box-shadow: 0 0 14px rgba(52, 211, 153, 0.9); }
 .roster-btn.box-btn.selected { background: linear-gradient(135deg, #16a34a, #0d9488); border-color: #fef08a; color: #ffffff; }
-.roster-btn.clear-btn { background: rgba(153, 27, 27, 0.92); border: 1.5px solid #f87171; color: #fef2f2; }
+.roster-btn.clear-btn { background: rgba(15, 23, 42, 0.9); border: 1.5px solid #64748b; color: #e2e8f0; }
+.roster-btn.clear-btn.active { background: linear-gradient(135deg, #dc2626, #b91c1c); border: 2px solid #fef08a; color: #ffffff; box-shadow: 0 0 14px rgba(239, 68, 68, 0.9); }
 
 .quick-tools { position: absolute; bottom: 10px; left: 10px; z-index: 1000; display: flex; gap: 6px; align-items: center; }
 .quick-btn { background: rgba(15, 23, 42, 0.88); border: 1.5px solid rgba(56, 189, 248, 0.85); color: #e0f2fe; padding: 8px 13px; border-radius: 20px; font-size: 13px; font-weight: bold; cursor: pointer; backdrop-filter: blur(4px); box-shadow: 0 3px 10px rgba(0, 0, 0, 0.4); }
