@@ -1,5 +1,5 @@
 // =========================================================
-// PC 마우스 + 모바일 양손 동시 터치 조작 (선택 중 이동 우선 처리 + 세로 부대 토글)
+// PC 마우스 + 모바일 양손 동시 터치 조작 (본진 선택 최우선 + 선택 중 이동 우선 + 세로 부대 토글)
 // =========================================================
 
 const mapEl = document.getElementById('map');
@@ -75,6 +75,24 @@ function syncRosterButtonStates() {
   if (boxBtn) boxBtn.classList.toggle('selected', touchBoxMode);
 }
 
+function selectPlayerBaseImmediate() {
+  battleState.baseSelected = true;
+  battleState.selectedUnitIds = [];
+  activeRosterGroup = null;
+  lastUnitTap = { kind: null, time: 0 };
+  syncRosterButtonStates();
+  playSfx('base');
+  battleState.effects.push({
+    lat: battleState.pBase.lat,
+    lng: battleState.pBase.lng,
+    color: '#38bdf8',
+    r: 22,
+    maxR: 58,
+    alpha: 1
+  });
+  updateGuideText();
+}
+
 function toggleMinimap() {
   const wrap = document.getElementById('minimapWrap');
   const btn = document.getElementById('btnMinimapToggle');
@@ -132,6 +150,11 @@ function updateCursor(pt) {
   const baseHitR = Math.max(40, 48 * s);
 
   if (lastMousePt) {
+    if (getBaseHitDist(battleState.pBase, lastMousePt.x, lastMousePt.y) <= baseHitR) {
+      setMapCursor('cursor-select');
+      return;
+    }
+
     if (hasUnitsSelected) {
       for (const u of battleState.units) {
         if (u.team !== 'enemy') continue;
@@ -163,11 +186,6 @@ function updateCursor(pt) {
       }
       if (bestPlayer) {
         hoveredUnitId = bestPlayer.id;
-        setMapCursor('cursor-select');
-        return;
-      }
-
-      if (getBaseHitDist(battleState.pBase, lastMousePt.x, lastMousePt.y) <= baseHitR) {
         setMapCursor('cursor-select');
         return;
       }
@@ -386,12 +404,7 @@ function applyDragBoxSelection(box) {
     const baseOverlaps = !(maxX < bPt.x - bHalf || minX > bPt.x + bHalf || maxY < bTop || minY > bBot);
 
     if (baseOverlaps) {
-      battleState.baseSelected = true;
-      battleState.selectedUnitIds = [];
-      activeRosterGroup = null;
-      syncRosterButtonStates();
-      playSfx('base');
-      battleState.effects.push({ lat: battleState.pBase.lat, lng: battleState.pBase.lng, color: '#38bdf8', r: 22, maxR: 58, alpha: 1 });
+      selectPlayerBaseImmediate();
     } else {
       battleState.baseSelected = false;
       battleState.selectedUnitIds = [];
@@ -591,7 +604,7 @@ mapContainer.addEventListener('touchend', (e) => {
   }
 });
 
-// 유닛/본진이 선택된 상태에서는 다른 아군 유닛 위치로 터치해도 이동/집결 명령을 우선 실행
+// 본진 선택 최우선 -> 선택 중 이동 우선 -> 미선택 시 유닛 선택 순으로 처리
 function handleMobileTap(clickPt) {
   const lngLat = map.unproject([clickPt.x, clickPt.y]);
   const { lat, lng } = lngLat;
@@ -605,15 +618,19 @@ function handleMobileTap(clickPt) {
     return;
   }
 
+  const s = getZoomScale();
+  const baseHitR = Math.max(46, 48 * s);
+  if (getBaseHitDist(battleState.pBase, clickPt.x, clickPt.y) <= baseHitR) {
+    selectPlayerBaseImmediate();
+    return;
+  }
+
   if (battleState.baseSelected || battleState.selectedUnitIds.length > 0) {
     handleBattleRightClick(clickPt);
     return;
   }
 
-  const s = getZoomScale();
   const unitHitR = Math.max(30, 28 * s);
-  const baseHitR = Math.max(46, 48 * s);
-
   const hitUnits = [];
   for (const u of battleState.units) {
     if (u.team !== 'player') continue;
@@ -630,17 +647,6 @@ function handleMobileTap(clickPt) {
     syncRosterButtonStates();
     playSfx('select');
     battleState.effects.push({ lat: topHitUnit.lat, lng: topHitUnit.lng, color: '#facc15', r: 8, maxR: 26, alpha: 1 });
-    updateGuideText();
-    return;
-  }
-
-  if (getBaseHitDist(battleState.pBase, clickPt.x, clickPt.y) <= baseHitR) {
-    battleState.baseSelected = true;
-    battleState.selectedUnitIds = [];
-    activeRosterGroup = null;
-    syncRosterButtonStates();
-    playSfx('base');
-    battleState.effects.push({ lat: battleState.pBase.lat, lng: battleState.pBase.lng, color: '#38bdf8', r: 22, maxR: 58, alpha: 1 });
     updateGuideText();
   }
 }
@@ -845,16 +851,19 @@ map.on('click', (e) => {
     return;
   }
 
-  // 이미 유닛이나 본진이 선택된 상태라면 좌클릭 시에도 다른 유닛을 가로채지 않고 이동/집결 명령 실행
+  const s = getZoomScale();
+  const baseHitR = Math.max(40, 48 * s);
+  if (getBaseHitDist(battleState.pBase, clickPt.x, clickPt.y) <= baseHitR) {
+    selectPlayerBaseImmediate();
+    return;
+  }
+
   if (battleState.baseSelected || battleState.selectedUnitIds.length > 0) {
     handleBattleRightClick(clickPt);
     return;
   }
 
-  const s = getZoomScale();
   const unitHitR = Math.max(24, 28 * s);
-  const baseHitR = Math.max(40, 48 * s);
-
   const hitUnits = [];
   for (const u of battleState.units) {
     if (u.team !== 'player') continue;
@@ -871,17 +880,6 @@ map.on('click', (e) => {
     syncRosterButtonStates();
     playSfx('select');
     battleState.effects.push({ lat: pick.lat, lng: pick.lng, color: '#facc15', r: 8, maxR: 26, alpha: 1 });
-    updateGuideText();
-    return;
-  }
-
-  if (getBaseHitDist(battleState.pBase, clickPt.x, clickPt.y) <= baseHitR) {
-    battleState.baseSelected = true;
-    battleState.selectedUnitIds = [];
-    activeRosterGroup = null;
-    syncRosterButtonStates();
-    playSfx('base');
-    battleState.effects.push({ lat: battleState.pBase.lat, lng: battleState.pBase.lng, color: '#38bdf8', r: 22, maxR: 58, alpha: 1 });
     updateGuideText();
   }
 });
