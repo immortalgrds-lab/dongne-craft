@@ -1,5 +1,5 @@
 // =========================================================
-// PC 마우스 + 모바일 양손 동시 터치 조작 (개별선택 상시 표시·최우선 + 본진/타 버튼 선택 시 자동 해제)
+// PC 마우스 + 모바일 양손 동시 터치 조작 (개별선택: 유닛 선택 시 빨간불 ON / 재클릭 시 OFF)
 // =========================================================
 
 const mapEl = document.getElementById('map');
@@ -80,6 +80,9 @@ function showBattleToast(msg, tone = 'yellow') {
 }
 
 function syncRosterButtonStates() {
+  if (!battleState || battleState.selectedUnitIds.length === 0) {
+    individualSelectMode = false;
+  }
   ['all', 'marine', 'tank', 'fighter'].forEach((g) => {
     const btn = document.getElementById(`tab-${g}`);
     if (btn) btn.classList.toggle('selected', activeRosterGroup === g);
@@ -91,7 +94,7 @@ function syncRosterButtonStates() {
   }
 }
 
-// 개별선택 버튼 클릭: 다른 모든 선택(본진, 부대, 포탑, 공습)을 최우선으로 해제하고 빨간색 활성화
+// 개별선택 버튼 클릭: 기존 선택을 모두 해제하고 빨간불을 끔
 function activateIndividualSelect() {
   if (!battleState || battleState.ended) return;
   battleState.baseSelected = false;
@@ -100,7 +103,7 @@ function activateIndividualSelect() {
   battleState.turretArmed = false;
   touchBoxMode = false;
   activeRosterGroup = null;
-  individualSelectMode = true;
+  individualSelectMode = false;
   lastUnitTap = { kind: null, time: 0 };
 
   document.getElementById('skillBtn')?.classList.remove('armed');
@@ -108,7 +111,7 @@ function activateIndividualSelect() {
   document.getElementById('baseUpgradePanel')?.classList.add('hidden');
   syncRosterButtonStates();
   playSfx('click');
-  showBattleToast('🎯 개별선택 활성화 · 원하는 아군 유닛을 터치하세요', 'red');
+  showBattleToast('선택 해제됨 · 원하는 아군 유닛을 터치하세요', 'blue');
   updateGuideText(false);
 }
 
@@ -372,7 +375,7 @@ function applyDragBoxSelection(box) {
     battleState.baseSelected = false;
     battleState.selectedUnitIds = selected;
     activeRosterGroup = null;
-    individualSelectMode = false;
+    individualSelectMode = true; // 드래그로 유닛 선택 시에도 개별선택 빨간불 켜짐
     syncRosterButtonStates();
     playUnitSelectSfx(selected);
   } else {
@@ -566,6 +569,7 @@ function handleMobileTap(clickPt) {
     battleState.baseSelected = false;
     battleState.selectedUnitIds = [topHitUnit.id];
     activeRosterGroup = null;
+    individualSelectMode = true; // 유닛 선택 시 개별선택 빨간불 켜짐
     syncRosterButtonStates();
     playSfx(`select_${topHitUnit.kind}`);
     battleState.effects.push({ lat: topHitUnit.lat, lng: topHitUnit.lng, color: '#facc15', r: 8, maxR: 26, alpha: 1 });
@@ -763,6 +767,7 @@ map.on('click', (e) => {
     battleState.baseSelected = false;
     battleState.selectedUnitIds = [pick.id];
     activeRosterGroup = null;
+    individualSelectMode = true; // 유닛 선택 시 개별선택 빨간불 켜짐
     syncRosterButtonStates();
     playSfx(`select_${pick.kind}`);
     battleState.effects.push({ lat: pick.lat, lng: pick.lng, color: '#facc15', r: 8, maxR: 26, alpha: 1 });
