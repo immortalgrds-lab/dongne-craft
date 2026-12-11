@@ -1,5 +1,5 @@
 // =========================================================
-// PC 마우스 + 모바일 양손 동시 터치 조작 (개별선택: 유닛 선택 시 빨간불 ON / 재클릭 시 OFF)
+// PC 마우스 + 모바일 양손 동시 터치 조작 (선택 중 / 선택 해제 중 자동 전환)
 // =========================================================
 
 const mapEl = document.getElementById('map');
@@ -91,10 +91,11 @@ function syncRosterButtonStates() {
   if (indBtn) {
     indBtn.classList.remove('hidden');
     indBtn.classList.toggle('active', individualSelectMode);
+    indBtn.textContent = individualSelectMode ? '선택 중' : '선택 해제 중';
   }
 }
 
-// 개별선택 버튼 클릭: 기존 선택을 모두 해제하고 빨간불을 끔
+// 버튼 클릭 시: 기존 선택을 모두 해제하고 '선택 해제 중'(불 꺼짐) 상태로 전환
 function activateIndividualSelect() {
   if (!battleState || battleState.ended) return;
   battleState.baseSelected = false;
@@ -122,7 +123,7 @@ function selectPlayerBaseImmediate() {
   battleState.turretArmed = false;
   touchBoxMode = false;
   activeRosterGroup = null;
-  individualSelectMode = false; // 본진 선택 시 개별선택 해제
+  individualSelectMode = false;
   lastUnitTap = { kind: null, time: 0 };
 
   document.getElementById('skillBtn')?.classList.remove('armed');
@@ -237,7 +238,6 @@ function clearSelection() {
 function updateGuideText(showToast = true) {
   if (!battleState) return;
 
-  // 개별선택 버튼은 항상 표시 유지
   syncRosterButtonStates();
 
   const showBaseUpg = battleState.baseSelected && !battleState.airstrikeArmed && !battleState.turretArmed;
@@ -375,7 +375,7 @@ function applyDragBoxSelection(box) {
     battleState.baseSelected = false;
     battleState.selectedUnitIds = selected;
     activeRosterGroup = null;
-    individualSelectMode = true; // 드래그로 유닛 선택 시에도 개별선택 빨간불 켜짐
+    individualSelectMode = true;
     syncRosterButtonStates();
     playUnitSelectSfx(selected);
   } else {
@@ -548,13 +548,11 @@ function handleMobileTap(clickPt) {
     return;
   }
 
-  // 유닛이 이미 선택된 상태에서는 이동/공격 명령 실행
   if (battleState.selectedUnitIds.length > 0) {
     handleBattleRightClick(clickPt);
     return;
   }
 
-  // 아군 유닛 선택
   const unitHitR = Math.max(30, 28 * s);
   const hitUnits = [];
   for (const u of battleState.units) {
@@ -569,7 +567,7 @@ function handleMobileTap(clickPt) {
     battleState.baseSelected = false;
     battleState.selectedUnitIds = [topHitUnit.id];
     activeRosterGroup = null;
-    individualSelectMode = true; // 유닛 선택 시 개별선택 빨간불 켜짐
+    individualSelectMode = true; // 유닛 선택 시 '선택 중' + 빨간불 켜짐
     syncRosterButtonStates();
     playSfx(`select_${topHitUnit.kind}`);
     battleState.effects.push({ lat: topHitUnit.lat, lng: topHitUnit.lng, color: '#facc15', r: 8, maxR: 26, alpha: 1 });
@@ -767,7 +765,7 @@ map.on('click', (e) => {
     battleState.baseSelected = false;
     battleState.selectedUnitIds = [pick.id];
     activeRosterGroup = null;
-    individualSelectMode = true; // 유닛 선택 시 개별선택 빨간불 켜짐
+    individualSelectMode = true; // 유닛 선택 시 '선택 중' + 빨간불 켜짐
     syncRosterButtonStates();
     playSfx(`select_${pick.kind}`);
     battleState.effects.push({ lat: pick.lat, lng: pick.lng, color: '#facc15', r: 8, maxR: 26, alpha: 1 });
@@ -783,7 +781,7 @@ map.on('click', (e) => {
 function toggleRosterGroup(group, btnEl) {
   if (!battleState || battleState.ended) return;
 
-  individualSelectMode = false; // 다른 부대 버튼 선택 시 개별선택 해제
+  individualSelectMode = false;
 
   if (activeRosterGroup === group) {
     battleState.selectedUnitIds = [];
@@ -856,7 +854,7 @@ function toggleTurretBuild() {
   battleState.airstrikeArmed = false;
   touchBoxMode = false;
   activeRosterGroup = null;
-  individualSelectMode = false; // 포탑 버튼 선택 시 개별선택 해제
+  individualSelectMode = false;
   document.getElementById('skillBtn')?.classList.remove('armed');
   syncRosterButtonStates();
 
@@ -878,7 +876,7 @@ function toggleAirstrike() {
   battleState.turretArmed = false;
   touchBoxMode = false;
   activeRosterGroup = null;
-  individualSelectMode = false; // 공습 버튼 선택 시 개별선택 해제
+  individualSelectMode = false;
   document.getElementById('turretBtn')?.classList.remove('armed');
   syncRosterButtonStates();
 
