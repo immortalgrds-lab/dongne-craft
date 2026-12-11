@@ -1,5 +1,5 @@
 // =========================================================
-// RTS 전투 루프 (목적지 최단 거리 + 이동 중 겹침 허용 / 정지 시 모든 유닛 자연 분리 + 승세 그래프)
+// RTS 전투 루프 (목적지 최단 거리 + 이동 중 겹침 허용 / 정지 시 자연 분리 + 아군/적군 구분 사망음)
 // =========================================================
 
 function getLandmarkName(region) {
@@ -578,7 +578,6 @@ function separateOverlappingUnits(st) {
       for (let j = i + 1; j < stoppedUnits.length; j++) {
         const b = stoppedUnits[j];
 
-        // 50% 축소된 유닛 시각 크기에 맞춘 충분한 비겹침 간격
         const minSep = (a.radius + b.radius) * 0.0000115;
 
         const dLat = a.lat - b.lat;
@@ -597,7 +596,6 @@ function separateOverlappingUnits(st) {
           }
 
           const overlap = minSep - dist;
-          // 한 프레임당 이동량을 부드럽게 제한해 자연스럽게 벌어지도록 처리
           const step = Math.min(overlap * 0.16, 0.000016);
           const pushLat = nx * step;
           const pushLng = (ny * step) / 0.82;
@@ -944,7 +942,7 @@ function battleLoop() {
     if (u.hp <= 0) {
       if (isPointInVision(u.lat, u.lng)) {
         spawnExplosion(u.lat, u.lng, u.kind === 'tank' ? 1.35 : 0.95);
-        playSfx(`death_${u.kind}`);
+        playSfx(`death_${u.kind}_${u.team}`);
       }
       return false;
     }
@@ -954,7 +952,9 @@ function battleLoop() {
   st.turrets = st.turrets.filter(t => {
     if (t.hp <= 0) {
       spawnExplosion(t.lat, t.lng, 1.45);
-      playSfx('explosion');
+      if (isPointInVision(t.lat, t.lng)) {
+        playSfx(`death_turret_${t.team}`);
+      }
       return false;
     }
     return true;

@@ -1,5 +1,5 @@
 // =========================================================
-// Web Audio API 효과음 + MP3 음성 엔진 + 지역·유닛 데이터 + 정복 데이터 저장
+// Web Audio API 효과음 + MP3 음성 엔진 (아군/적군 사망 소리 자동 구분) + 지역·유닛 데이터
 // =========================================================
 
 let audioCtx = null;
@@ -11,10 +11,14 @@ const lastSfxTime = {};
 
 // MP3 음성 파일 목록 (프로젝트 내 sounds/ 폴더에 배치)
 const VOICE_FILES = {
-  marine:     'sounds/marine.mp3',     // "전투 준비 완료"
-  tank:       'sounds/tank.mp3',       // "포격 시작할까요?"
-  fighter:    'sounds/fighter.mp3',    // "제공권 장악할께요"
-  base_spawn: 'sounds/base_spawn.mp3'  // "출동 준비 완료"
+  marine:        'sounds/marine.mp3',        // "전투 준비 완료"
+  tank:          'sounds/tank.mp3',          // "포격 시작할까요?"
+  fighter:       'sounds/fighter.mp3',       // "제공권 장악할께요"
+  base_spawn:    'sounds/base_spawn.mp3',    // "출동 준비 완료"
+  death_marine:  'sounds/death_marine.mp3',  // "으악"
+  death_tank:    'sounds/death_tank.mp3',    // "꽈앙~"
+  death_fighter: 'sounds/death_fighter.mp3', // "꾸아앙~"
+  death_turret:  'sounds/death_turret.mp3'   // "과과광"
 };
 
 const voiceCache = {};
@@ -43,9 +47,23 @@ function playVoiceMp3(key) {
     audio.volume = 1.0;
     currentVoiceAudio = audio;
     const p = audio.play();
-    if (p && typeof p.catch === 'function') {
-      p.catch(() => {});
-    }
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+  } catch (e) {}
+}
+
+// 아군/적군 구분 사망 MP3 재생 (선택 대사를 끊지 않고 겹쳐서 재생)
+function playDeathVoiceMp3(key, team) {
+  if (isMuted || !VOICE_FILES[key]) return;
+  try {
+    const audio = new Audio(VOICE_FILES[key]);
+    const isPlayer = (team === 'player');
+    audio.preservesPitch = false;
+    audio.mozPreservesPitch = false;
+    audio.webkitPreservesPitch = false;
+    audio.playbackRate = isPlayer ? 1.0 : 0.78;
+    audio.volume = isPlayer ? 1.0 : 0.65;
+    const p = audio.play();
+    if (p && typeof p.catch === 'function') p.catch(() => {});
   } catch (e) {}
 }
 
@@ -129,51 +147,10 @@ function playPunch(startOffset, duration, startFreq, endFreq, gainVal, oscType =
 // 본진 전용: 레이더가 회전하며 스캔 핑(Ping)이 울리는 소리
 function playBaseRadarSound() {
   if (!audioCtx) return;
-  // 1) 레이더 안테나 회전 모터/스윕 사운드
   playFilteredNoise(0, 0.72, 260, 740, 0.22, 'bandpass', 4.5);
   playFilteredNoise(0.32, 0.65, 740, 280, 0.18, 'bandpass', 4.5);
-  // 2) 맑고 선명한 소나/레이더 탐지 핑(Ping) 2회
   playPunch(0.06, 0.42, 1320, 1290, 0.24, 'sine');
   playPunch(0.46, 0.48, 1320, 1290, 0.16, 'sine');
-}
-
-function playMarineScream() {
-  if (!audioCtx) return;
-  const t = audioCtx.currentTime;
-  const dur = 0.48;
-
-  const osc = audioCtx.createOscillator();
-  osc.type = 'sawtooth';
-  const basePitch = 270 + Math.random() * 65;
-  osc.frequency.setValueAtTime(basePitch * 0.85, t);
-  osc.frequency.linearRampToValueAtTime(basePitch * 1.15, t + 0.08);
-  osc.frequency.exponentialRampToValueAtTime(basePitch * 0.42, t + dur);
-
-  const f1 = audioCtx.createBiquadFilter();
-  f1.type = 'bandpass';
-  f1.frequency.setValueAtTime(780, t);
-  f1.frequency.linearRampToValueAtTime(620, t + dur);
-  f1.Q.setValueAtTime(4.5, t);
-
-  const f2 = audioCtx.createBiquadFilter();
-  f2.type = 'bandpass';
-  f2.frequency.setValueAtTime(1350, t);
-  f2.frequency.linearRampToValueAtTime(1050, t + dur);
-  f2.Q.setValueAtTime(5.0, t);
-
-  const gain = audioCtx.createGain();
-  gain.gain.setValueAtTime(0.001, t);
-  gain.gain.linearRampToValueAtTime(0.24, t + 0.04);
-  gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
-
-  osc.connect(f1);
-  osc.connect(f2);
-  f1.connect(gain);
-  f2.connect(gain);
-  gain.connect(audioCtx.destination);
-
-  osc.start(t);
-  osc.stop(t + dur + 0.02);
 }
 
 function playSfx(type) {
@@ -184,7 +161,11 @@ function playSfx(type) {
 
     const cooldowns = {
       marine_fire: 110, tank_fire: 140, fighter_fire: 120, turret_fire: 95,
-      death_marine: 140, death_tank: 160, death_fighter: 160, explosion: 100
+      death_marine_player: 180, death_marine_enemy: 180,
+      death_tank_player: 200, death_tank_enemy: 200,
+      death_fighter_player: 200, death_fighter_enemy: 200,
+      death_turret_player: 200, death_turret_enemy: 200,
+      explosion: 100
     };
     if (cooldowns[type] && lastSfxTime[type] && (nowMs - lastSfxTime[type] < cooldowns[type])) return;
     lastSfxTime[type] = nowMs;
@@ -231,19 +212,21 @@ function playSfx(type) {
       return;
     }
 
-    // 3. 병종별 사망(파괴) 효과음
-    if (type === 'death_marine') { playMarineScream(); return; }
-    if (type === 'death_tank') {
-      playFilteredNoise(0, 0.12, 2600, 700, 0.20, 'bandpass', 2.8);
-      playPunch(0.05, 0.55, 110, 20, 0.34, 'sine');
-      playFilteredNoise(0.05, 0.65, 620, 75, 0.32, 'lowpass', 0.8);
-      return;
-    }
-    if (type === 'death_fighter') {
-      playPunch(0, 0.34, 1050, 220, 0.12, 'triangle');
-      playFilteredNoise(0, 0.32, 2800, 600, 0.12, 'bandpass', 2.2);
-      playPunch(0.28, 0.42, 100, 24, 0.28, 'sine');
-      playFilteredNoise(0.28, 0.50, 720, 95, 0.26, 'lowpass', 0.9);
+    // 3. 병종·포탑별 사망(파괴) 효과음 (아군/적군 구분 MP3)
+    if (type.startsWith('death_')) {
+      const parts = type.split('_'); // ['death', 'marine'|'tank'|'fighter'|'turret', 'player'|'enemy']
+      const kind = parts[1];
+      const team = parts[2] || 'player';
+      const voiceKey = `death_${kind}`;
+      playDeathVoiceMp3(voiceKey, team);
+
+      if (kind === 'tank' || kind === 'turret') {
+        playPunch(0.03, 0.42, 105, 22, 0.22, 'sine');
+        playFilteredNoise(0.03, 0.48, 600, 80, 0.20, 'lowpass', 0.8);
+      } else if (kind === 'fighter') {
+        playPunch(0.05, 0.35, 100, 24, 0.20, 'sine');
+        playFilteredNoise(0.05, 0.40, 720, 95, 0.18, 'lowpass', 0.9);
+      }
       return;
     }
 
