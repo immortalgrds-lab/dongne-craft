@@ -1,5 +1,5 @@
 // =========================================================
-// 와이드 뷰포트 캔버스, 슬림 고층 3D 방어 타워·사령부·유닛(정지된 점선원/사각) 렌더링, 미니맵
+// 와이드 뷰포트 캔버스, 슬림 고층 3D 방어 타워·사령부·유닛(50% 크기, 정지된 점선원/사각) 렌더링, 미니맵
 // =========================================================
 
 const viewportEl = document.getElementById('gameViewport');
@@ -355,7 +355,6 @@ function drawBaseShape(b, pt, frame, isSelected, scale, tilt, squashY) {
     ctx.save();
     ctx.scale(1, squashY);
     if (isSelected) {
-      // 선택된 아군 본진: 움직이지 않고 가만히 정지된 노란색 원 점선
       ctx.beginPath();
       ctx.arc(0, 0, 56, 0, Math.PI * 2);
       ctx.setLineDash([6, 4]);
@@ -366,7 +365,6 @@ function drawBaseShape(b, pt, frame, isSelected, scale, tilt, squashY) {
       ctx.fillStyle = 'rgba(250, 204, 21, 0.18)';
       ctx.fill();
     } else {
-      // 미선택 아군 본진: 정지된 사각 점선
       ctx.strokeStyle = 'rgba(56, 189, 248, 0.92)';
       ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
       ctx.lineWidth = 2.2;
@@ -589,7 +587,7 @@ function drawBaseShape(b, pt, frame, isSelected, scale, tilt, squashY) {
   ctx.restore();
 }
 
-// 미선택 아군 유닛: 정지된 사각 점선 / 선택된 아군 유닛: 정지된 원 점선
+// 유닛 렌더링 (기존 대비 50% 크기로 축소)
 function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY) {
   const isPlayer = (u.team === 'player');
   const atkLv = (isPlayer && battleState && battleState.upgrades) ? battleState.upgrades.atk : 0;
@@ -599,9 +597,11 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
   const teamAccent = isPlayer ? (atkLv >= 3 ? '#facc15' : '#38bdf8') : '#ef4444';
   const teamDark   = isPlayer ? '#0369a1' : '#991b1b';
 
+  const unitScale = scale * 0.5;
+
   ctx.save();
   ctx.translate(pt.x, pt.y);
-  ctx.scale(scale, scale);
+  ctx.scale(unitScale, unitScale);
 
   if (isMaxElite) {
     ctx.save();
@@ -628,7 +628,7 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
     ctx.restore();
   }
 
-  // 아군 유닛: 선택 시 움직이지 않는 정지된 원 점선 / 미선택 시 정지된 사각 점선
+  // 아군 유닛: 선택 시 정지된 노란색 원 점선 / 미선택 시 정지된 사각 점선
   ctx.save();
   ctx.scale(1, squashY);
   if (isPlayer && isSelected) {
@@ -637,16 +637,16 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
     ctx.arc(0, 0, circleR, 0, Math.PI * 2);
     ctx.setLineDash([5, 3]);
     ctx.strokeStyle = '#facc15';
-    ctx.lineWidth = 2.8;
+    ctx.lineWidth = 3.2;
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = 'rgba(250, 204, 21, 0.24)';
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.26)';
     ctx.fill();
   } else if (isPlayer) {
     const boxHalf = u.radius + 8;
     ctx.setLineDash([4, 3]);
     ctx.strokeStyle = isHovered ? '#fef08a' : 'rgba(56, 189, 248, 0.92)';
-    ctx.lineWidth = isHovered ? 2.2 : 1.7;
+    ctx.lineWidth = isHovered ? 2.6 : 2.0;
     ctx.strokeRect(-boxHalf, -boxHalf, boxHalf * 2, boxHalf * 2);
     ctx.setLineDash([]);
     if (isHovered) {
@@ -658,7 +658,7 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
     ctx.arc(0, 0, u.radius + 6, 0, Math.PI * 2);
     ctx.setLineDash([4, 3]);
     ctx.strokeStyle = 'rgba(239, 68, 68, 0.62)';
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = 1.8;
     ctx.stroke();
     ctx.setLineDash([]);
   }
@@ -671,7 +671,7 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
     if (tilt > 0.15) {
       ctx.save();
       ctx.strokeStyle = isSelected ? 'rgba(250, 204, 21, 0.65)' : 'rgba(148, 163, 184, 0.45)';
-      ctx.lineWidth = 1.2;
+      ctx.lineWidth = 1.4;
       ctx.setLineDash([3, 3]);
       ctx.beginPath();
       ctx.moveTo(0, 0);
@@ -748,7 +748,7 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
         }
         ctx.fillStyle = wingGrad;
         ctx.strokeStyle = (isPlayer && defLv >= 2) ? '#38bdf8' : '#0f172a';
-        ctx.lineWidth = (isPlayer && defLv >= 2) ? 1.6 : 1.1;
+        ctx.lineWidth = (isPlayer && defLv >= 2) ? 1.8 : 1.3;
         ctx.fill();
         ctx.stroke();
 
@@ -1148,9 +1148,9 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
     const barY = (u.kind === 'fighter') ? (-46 * tilt - 18) : (u.kind === 'marine' && tilt > 0.25 ? -29 : u.radius + 7);
     const r = Math.max(0, u.hp / u.maxHp);
     ctx.fillStyle = '#000';
-    ctx.fillRect(-12, barY, 24, 4);
+    ctx.fillRect(-13, barY, 26, 5);
     ctx.fillStyle = isPlayer ? '#22c55e' : '#ef4444';
-    ctx.fillRect(-12, barY, 24 * r, 4);
+    ctx.fillRect(-13, barY, 26 * r, 5);
   }
 
   ctx.restore();
@@ -1330,7 +1330,7 @@ function drawBattle() {
     if (u.team === 'enemy' && !isPointInVision(u.lat, u.lng)) return;
     const pt = project(u.lat, u.lng);
     if (u.team === 'enemy' && targetedIds.has(u.id)) {
-      drawTargetReticle(pt, u.radius, st.frame, s, squashY);
+      drawTargetReticle(pt, u.radius * 0.55, st.frame, s, squashY);
     }
     const isSel = (u.team === 'player' && st.selectedUnitIds.includes(u.id));
     const isHov = (u.id === hoveredUnitId);
@@ -1342,16 +1342,16 @@ function drawBattle() {
       const p1 = project(l.lat1, l.lng1);
       const p2 = project(l.lat2, l.lng2);
       const yOff = l.kind === 'fighter'
-        ? (-46 * tilt * s)
-        : (l.kind === 'turret' ? (-32 * tilt * s) : (l.kind === 'tank' ? (-10 * tilt * s) : (-12 * tilt * s)));
+        ? (-23 * tilt * s)
+        : (l.kind === 'turret' ? (-32 * tilt * s) : (l.kind === 'tank' ? (-5 * tilt * s) : (-6 * tilt * s)));
 
       const isPlayerShot = (l.color === '#38bdf8' || l.color === '#34d399');
       const bonusW = (isPlayerShot && playerAtkLv > 0) ? playerAtkLv * 0.7 : 0;
-      const baseW = (l.kind === 'tank' ? 3.5 : 2.0) + bonusW;
+      const baseW = (l.kind === 'tank' ? 3.0 : 1.8) + bonusW;
 
       ctx.beginPath();
       ctx.moveTo(p1.x, p1.y + yOff);
-      ctx.lineTo(p2.x, p2.y - 6 * tilt * s);
+      ctx.lineTo(p2.x, p2.y - 4 * tilt * s);
       ctx.strokeStyle = (isPlayerShot && playerAtkLv >= 3)
         ? '#facc15'
         : (l.kind === 'tank' ? '#f59e0b' : l.color);
@@ -1361,7 +1361,7 @@ function drawBattle() {
       if (isPlayerShot && playerAtkLv >= 2) {
         ctx.beginPath();
         ctx.moveTo(p1.x, p1.y + yOff);
-        ctx.lineTo(p2.x, p2.y - 6 * tilt * s);
+        ctx.lineTo(p2.x, p2.y - 4 * tilt * s);
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = Math.max(1, (baseW * 0.38) * Math.min(1.8, Math.max(0.7, s)));
         ctx.stroke();
@@ -1401,9 +1401,9 @@ function drawBattle() {
     ctx.textAlign = 'center';
     ctx.strokeStyle = '#0f172a';
     ctx.lineWidth = 3;
-    ctx.strokeText(ft.text, pt.x, pt.y - 22 - rise);
+    ctx.strokeText(ft.text, pt.x, pt.y - 16 - rise);
     ctx.fillStyle = ft.color;
-    ctx.fillText(ft.text, pt.x, pt.y - 22 - rise);
+    ctx.fillText(ft.text, pt.x, pt.y - 16 - rise);
     ctx.restore();
     ft.life--;
   });

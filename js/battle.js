@@ -1,5 +1,5 @@
 // =========================================================
-// RTS 전투 루프 (목적지 직선 최단 거리 + 이동 중 겹침 허용 / 정지 시 진영 전개 + 아군/적군 승세 그래프)
+// RTS 전투 루프 (목적지 최단 거리 + 이동 중 겹침 허용 / 정지 시 모든 유닛 자연 분리 + 승세 그래프)
 // =========================================================
 
 function getLandmarkName(region) {
@@ -567,55 +567,61 @@ function assignGroupRoadTarget(units, destLat, destLng) {
   });
 }
 
-// 이동 중에는 겹침 허용, 이동 완료 후 정지 상태에서 조금씩 벌어져 겹침 최소화
+// 이동 중에는 겹침 허용, 정지한 모든 유닛은 병종 구분 없이 자연스럽게 벌어져 겹치지 않게 함
 function separateOverlappingUnits(st) {
-  const idleUnits = st.units.filter(u => u.hp > 0 && !u.moving && u.path.length === 0);
+  const stoppedUnits = st.units.filter(u => u.hp > 0 && !u.moving);
+  if (stoppedUnits.length < 2) return;
 
-  for (let i = 0; i < idleUnits.length; i++) {
-    const a = idleUnits[i];
-    for (let j = i + 1; j < idleUnits.length; j++) {
-      const b = idleUnits[j];
-      if (a.type !== b.type) continue;
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < stoppedUnits.length; i++) {
+      const a = stoppedUnits[i];
+      for (let j = i + 1; j < stoppedUnits.length; j++) {
+        const b = stoppedUnits[j];
 
-      const minSep = a.type === 'air'
-        ? ((a.radius + b.radius) * 0.0000068)
-        : ((a.radius + b.radius) * 0.0000062);
+        // 50% 축소된 유닛 시각 크기에 맞춘 충분한 비겹침 간격
+        const minSep = (a.radius + b.radius) * 0.0000115;
 
-      const dLat = a.lat - b.lat;
-      const dLng = (a.lng - b.lng) * 0.82;
-      const dist = Math.hypot(dLat, dLng);
+        const dLat = a.lat - b.lat;
+        const dLng = (a.lng - b.lng) * 0.82;
+        const dist = Math.hypot(dLat, dLng);
 
-      if (dist < minSep) {
-        let nx, ny;
-        if (dist > 1e-9) {
-          nx = dLat / dist;
-          ny = dLng / dist;
-        } else {
-          const fallbackAngle = ((a.id * 137 + b.id * 73) % 360) * (Math.PI / 180);
-          nx = Math.cos(fallbackAngle);
-          ny = Math.sin(fallbackAngle);
-        }
+        if (dist < minSep) {
+          let nx, ny;
+          if (dist > 1e-9) {
+            nx = dLat / dist;
+            ny = dLng / dist;
+          } else {
+            const fallbackAngle = ((a.id * 137.5 + b.id * 53.1) % 360) * (Math.PI / 180);
+            nx = Math.cos(fallbackAngle);
+            ny = Math.sin(fallbackAngle);
+          }
 
-        const overlap = minSep - dist;
-        const spreadFactor = 0.12;
-        const pushLat = nx * overlap * spreadFactor;
-        const pushLng = (ny * overlap * spreadFactor) / 0.82;
+          const overlap = minSep - dist;
+          // 한 프레임당 이동량을 부드럽게 제한해 자연스럽게 벌어지도록 처리
+          const step = Math.min(overlap * 0.16, 0.000016);
+          const pushLat = nx * step;
+          const pushLng = (ny * step) / 0.82;
 
-        a.lat += pushLat; a.lng += pushLng;
-        b.lat -= pushLat; b.lng -= pushLng;
+          a.lat += pushLat; a.lng += pushLng;
+          b.lat -= pushLat; b.lng -= pushLng;
 
-        if (a.type === 'air' && st.tallBuildings && st.tallBuildings.length > 0) {
-          const sa = snapPointOutsideBuildings(a.lat, a.lng, st.tallBuildings);
-          const sb = snapPointOutsideBuildings(b.lat, b.lng, st.tallBuildings);
-          a.lat = sa.lat; a.lng = sa.lng;
-          b.lat = sb.lat; b.lng = sb.lng;
+          if (st.tallBuildings && st.tallBuildings.length > 0) {
+            if (a.type === 'air') {
+              const sa = snapPointOutsideBuildings(a.lat, a.lng, st.tallBuildings);
+              a.lat = sa.lat; a.lng = sa.lng;
+            }
+            if (b.type === 'air') {
+              const sb = snapPointOutsideBuildings(b.lat, b.lng, st.tallBuildings);
+              b.lat = sb.lat; b.lng = sb.lng;
+            }
+          }
         }
       }
     }
   }
 }
 
-// 상단 아군 vs 적군 승세(유리함) 막대 그래프 갱신: 유리한 쪽 색상이 더 넓게 표시됨
+// 상단 아군 vs 적군 승세(유리함) 막대 그래프 갱신
 function updateLossGraph(st) {
   const pBar = document.getElementById('pLossBar');
   const eBar = document.getElementById('eLossBar');
