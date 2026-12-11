@@ -488,7 +488,7 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
 .battle-stats { display: flex; gap: 10px; align-items: center; flex-shrink: 0; }
 .stat-energy { color: #facc15; font-weight: bold; font-size: 15px; }
 
-/* 상단 아군 vs 적군 손실 막대 그래프 (고시인성 강화) */
+/* 상단 아군 vs 적군 승세 막대 그래프 */
 .loss-graph-wrap {
   flex: 1;
   max-width: 320px;
@@ -644,7 +644,7 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
 .minimap-wrap {
   position: absolute;
   bottom: 54px;
-  left: 104px;
+  left: 126px;
   z-index: 1050;
   background: rgba(15, 23, 42, 0.9);
   border: 2px solid #38bdf8;
@@ -658,7 +658,7 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
 .base-upgrade-panel {
   position: absolute;
   bottom: 54px;
-  left: 104px;
+  left: 126px;
   width: 226px;
   z-index: 1045;
   background: rgba(15, 23, 42, 0.93);
@@ -697,15 +697,16 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
 .upg-btn.completed .cost { color: #6ee7b7; }
 .upg-btn.disabled:not(.upgrading):not(.completed) { opacity: 0.45; border-color: #475569; cursor: not-allowed; }
 
+/* 좌측 부대 선택 버튼 영역 (크기 확대) */
 .unit-quick-strip {
   position: absolute;
-  bottom: 52px;
+  bottom: 54px;
   left: 10px;
   z-index: 1020;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  width: 84px;
+  gap: 7px;
+  width: 106px;
   pointer-events: auto;
 }
 .roster-btn {
@@ -713,13 +714,14 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
   background: rgba(15, 23, 42, 0.9);
   border: 1.5px solid #64748b;
   color: #e2e8f0;
-  padding: 9px 4px;
-  border-radius: 10px;
-  font-size: 14px;
+  padding: 12px 4px;
+  border-radius: 11px;
+  font-size: 15px;
   font-weight: 900;
-  letter-spacing: 0.3px;
+  letter-spacing: -0.3px;
   line-height: 1.1;
   text-align: center;
+  white-space: nowrap;
   cursor: pointer;
   box-shadow: 0 3px 8px rgba(0, 0, 0, 0.4);
 }
@@ -762,11 +764,11 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
   .loss-graph-wrap { max-width: 190px; min-width: 100px; padding: 2px 5px; }
   .loss-graph-labels { font-size: 11px; }
   .loss-graph-bar { height: 12px; }
-  .unit-quick-strip { bottom: 44px; left: 8px; gap: 4px; width: 78px; }
-  .roster-btn { padding: 7px 3px; font-size: 13px; }
-  .minimap-wrap { bottom: 44px; left: 92px; }
+  .unit-quick-strip { bottom: 44px; left: 8px; gap: 5px; width: 98px; }
+  .roster-btn { padding: 9px 3px; font-size: 14px; }
+  .minimap-wrap { bottom: 44px; left: 114px; }
   #minimapCanvas { width: 104px; height: 104px; }
-  .base-upgrade-panel { bottom: 44px; left: 92px; width: 214px; padding: 5px 6px; }
+  .base-upgrade-panel { bottom: 44px; left: 114px; width: 214px; padding: 5px 6px; }
   .minimap-wrap:not(.hidden) ~ .base-upgrade-panel { bottom: 156px; }
   .command-dock { grid-template-columns: repeat(5, minmax(56px, 74px)); gap: 4px; padding: 4px; bottom: 6px; right: 8px; }
   .prod-btn { padding: 7px 2px; font-size: 12px; }
