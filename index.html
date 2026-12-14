@@ -352,7 +352,13 @@
     function enterFullscreenSilent() {
       const target = document.getElementById('gameViewport') || document.documentElement;
       if (!document.fullscreenElement && target && target.requestFullscreen) {
-        target.requestFullscreen().catch(() => {});
+        target.requestFullscreen().then(() => {
+          if (screen.orientation && screen.orientation.lock) {
+            screen.orientation.lock('landscape').catch(() => {});
+          }
+        }).catch(() => {});
+      } else if (screen.orientation && screen.orientation.lock) {
+        screen.orientation.lock('landscape').catch(() => {});
       }
     }
 
@@ -370,10 +376,17 @@
         userRequestedWindowMode = false;
         requestScreenWakeLock();
         if (target.requestFullscreen) {
-          target.requestFullscreen().catch(() => {});
+          target.requestFullscreen().then(() => {
+            if (screen.orientation && screen.orientation.lock) {
+              screen.orientation.lock('landscape').catch(() => {});
+            }
+          }).catch(() => {});
         }
       } else {
         userRequestedWindowMode = true;
+        if (screen.orientation && screen.orientation.unlock) {
+          try { screen.orientation.unlock(); } catch (e) {}
+        }
         if (document.exitFullscreen) {
           document.exitFullscreen().catch(() => {});
         }
