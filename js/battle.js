@@ -1003,8 +1003,16 @@ function finishBattle(isWin, customDesc = null) {
   setMapCursor('cursor-pan');
 
   const modal = document.getElementById('resultModal');
+  const resultBox = document.getElementById('resultBox');
   const title = document.getElementById('resultTitle');
   const desc = document.getElementById('resultDesc');
+  const promoBanner = document.getElementById('promotionBanner');
+
+  // 승급 여부 확인을 위해 정복 전 계급 기록
+  const prevCount = regions.filter(r => r.status === 'mine').length;
+  const prevRank = (typeof getRankInfo === 'function') ? getRankInfo(prevCount) : { tier: 0, stars: '🎖️', title: '예비 지휘관' };
+
+  let isPromoted = false;
 
   if (isWin) {
     currentRegion.status = 'mine';
@@ -1012,17 +1020,52 @@ function finishBattle(isWin, customDesc = null) {
     saveConqueredData();
     if (typeof syncTerritoryConquestToServer === 'function') syncTerritoryConquestToServer(currentRegion);
     const bonus = getCommanderBonus();
+    const newRank = (typeof getRankInfo === 'function') ? getRankInfo(bonus.count) : prevRank;
+    isPromoted = (newRank.tier > prevRank.tier);
 
-    title.textContent = '🏆 정복 성공!';
-    title.style.color = '#38bdf8';
+    if (isPromoted && promoBanner) {
+      title.textContent = '🎖️ 정복 성공 & 진급!';
+      title.style.color = '#facc15';
+
+      document.getElementById('promoRankFlow').textContent = `${prevRank.title} ➔ ${newRank.stars} ${newRank.title}`;
+      document.getElementById('promoNewRankBadge').textContent = `${newRank.stars} ${newRank.title}`;
+
+      const img = document.getElementById('promoPortraitImg');
+      const fallback = document.getElementById('promoPortraitFallback');
+      if (img && fallback) {
+        fallback.textContent = newRank.stars;
+        img.classList.add('hidden');
+        fallback.classList.remove('hidden');
+        img.onload = () => {
+          img.classList.remove('hidden');
+          fallback.classList.add('hidden');
+        };
+        img.onerror = () => {
+          img.classList.add('hidden');
+          fallback.classList.remove('hidden');
+        };
+        img.src = `images/rank_${newRank.tier}.png`;
+      }
+
+      promoBanner.classList.remove('hidden');
+      setTimeout(() => playSfx('spawn'), 350);
+    } else {
+      title.textContent = '🏆 정복 성공!';
+      title.style.color = '#38bdf8';
+      if (promoBanner) promoBanner.classList.add('hidden');
+    }
+
     desc.innerHTML = customDesc
       ? `${customDesc}<br><span style="color:#facc15;font-weight:bold;">누적 보너스: 시작 ⚡+${bonus.energy} · 체력 +${bonus.hpPct}%</span>`
       : `<b>${currentRegion.name}</b>의 적 본진을 파괴했습니다!<br>영토가 전국 서버에 저장되었습니다.<br><span style="color:#facc15;font-weight:bold;">누적 보너스: 시작 ⚡+${bonus.energy} · 체력 +${bonus.hpPct}%</span>`;
   } else {
     title.textContent = '💥 패배했습니다';
     title.style.color = '#f87171';
+    if (promoBanner) promoBanner.classList.add('hidden');
     desc.innerHTML = customDesc || `아군 본진이 파괴되었습니다.<br>병력을 재정비해 다시 도전하세요.`;
   }
+
+  if (resultBox) resultBox.classList.toggle('is-promoted', isPromoted);
   modal.classList.remove('hidden');
 }
 
