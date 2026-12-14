@@ -1,5 +1,5 @@
 // =========================================================
-// Web Audio API 효과음 + MP3 음성 엔진 (아군/적군 사망 소리 자동 구분) + 지역·유닛 데이터
+// Web Audio API 효과음 + MP3 음성 엔진 (포탑 M60 중기관총 연사 "과과과과꽝" 포함) + 지역·유닛 데이터
 // =========================================================
 
 let audioCtx = null;
@@ -160,7 +160,7 @@ function playSfx(type) {
     const nowMs = Date.now();
 
     const cooldowns = {
-      marine_fire: 110, tank_fire: 140, fighter_fire: 120, turret_fire: 95,
+      marine_fire: 110, tank_fire: 140, fighter_fire: 120, turret_fire: 220,
       death_marine_player: 180, death_marine_enemy: 180,
       death_tank_player: 200, death_tank_enemy: 200,
       death_fighter_player: 200, death_fighter_enemy: 200,
@@ -214,7 +214,7 @@ function playSfx(type) {
 
     // 3. 병종·포탑별 사망(파괴) 효과음 (아군/적군 구분 MP3)
     if (type.startsWith('death_')) {
-      const parts = type.split('_'); // ['death', 'marine'|'tank'|'fighter'|'turret', 'player'|'enemy']
+      const parts = type.split('_');
       const kind = parts[1];
       const team = parts[2] || 'player';
       const voiceKey = `death_${kind}`;
@@ -230,29 +230,43 @@ function playSfx(type) {
       return;
     }
 
-    // 4. 병종별 발사 효과음
+    // 4. 병종별 발사 효과음 (보병 기관총 / 포탑 M60 "과과과과꽝!" / 탱크 펑! / 전투기 쑤웅~)
     if (type === 'marine_fire') {
-      [0, 0.045, 0.09].forEach(off => {
-        playFilteredNoise(off, 0.038, 2800, 600, 0.11, 'bandpass', 1.4);
-        playPunch(off, 0.03, 210, 75, 0.08, 'triangle');
+      // 기관총 4발 연발 (타-타-타-탁!)
+      [0, 0.055, 0.11, 0.165].forEach(off => {
+        playFilteredNoise(off, 0.036, 3200, 750, 0.14, 'bandpass', 1.6);
+        playPunch(off, 0.032, 260, 70, 0.11, 'square');
       });
       return;
     }
     if (type === 'turret_fire') {
-      playFilteredNoise(0, 0.055, 1900, 420, 0.14, 'bandpass', 1.8);
-      playPunch(0, 0.05, 165, 55, 0.13, 'triangle');
-      playFilteredNoise(0.05, 0.05, 1750, 380, 0.11, 'bandpass', 1.8);
+      // M60 대형 기관총 5발 연사 ("과-과-과-과-꽝!")
+      [0, 0.07, 0.14, 0.21].forEach(off => {
+        playPunch(off, 0.065, 185, 44, 0.22, 'triangle');
+        playPunch(off, 0.055, 130, 38, 0.14, 'sawtooth');
+        playFilteredNoise(off, 0.065, 1750, 260, 0.22, 'lowpass', 1.1);
+        playFilteredNoise(off, 0.036, 2800, 950, 0.13, 'bandpass', 2.0);
+      });
+      // 마지막 5발째 강한 "꽝!"
+      playPunch(0.285, 0.26, 145, 26, 0.34, 'sine');
+      playPunch(0.285, 0.13, 200, 45, 0.18, 'triangle');
+      playFilteredNoise(0.285, 0.29, 1300, 120, 0.30, 'lowpass', 0.9);
+      playFilteredNoise(0.285, 0.075, 2900, 650, 0.17, 'bandpass', 1.4);
       return;
     }
     if (type === 'tank_fire') {
-      playPunch(0, 0.28, 125, 28, 0.26, 'sine');
-      playFilteredNoise(0, 0.32, 950, 140, 0.24, 'lowpass', 0.9);
-      playFilteredNoise(0, 0.06, 2600, 900, 0.14, 'bandpass', 1.2);
+      // 묵직한 전차 포격 "펑!"
+      playPunch(0, 0.34, 155, 24, 0.38, 'sine');
+      playPunch(0, 0.12, 220, 48, 0.22, 'triangle');
+      playFilteredNoise(0, 0.36, 820, 110, 0.32, 'lowpass', 0.85);
+      playFilteredNoise(0, 0.07, 2400, 650, 0.18, 'bandpass', 1.1);
       return;
     }
     if (type === 'fighter_fire') {
-      playFilteredNoise(0, 0.22, 3600, 750, 0.13, 'bandpass', 2.2);
-      playFilteredNoise(0.02, 0.18, 1800, 400, 0.09, 'highpass', 0.8);
+      // 미사일 발사 "쑤웅~" (바람 가르는 로켓 추진음)
+      playFilteredNoise(0, 0.34, 650, 3400, 0.22, 'bandpass', 2.4);
+      playFilteredNoise(0.06, 0.32, 2800, 480, 0.18, 'bandpass', 1.8);
+      playPunch(0, 0.28, 520, 180, 0.12, 'sine');
       return;
     }
 

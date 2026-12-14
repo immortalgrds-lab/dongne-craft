@@ -1,5 +1,5 @@
 // =========================================================
-// RTS 전투 루프 (HUD 피격 경고 + 공습 쿨타임 게이지 + 연발/포탄/미사일 + 진급 연출 + 정지 분리)
+// RTS 전투 루프 (포탑 M60 연사 + HUD 피격 경고 + 공습 게이지 + 연발/포탄/미사일 + 진급 연출 + 정지 분리)
 // =========================================================
 
 function getLandmarkName(region) {
@@ -898,12 +898,27 @@ function battleLoop() {
       t.angle = Math.atan2(-(bestTarget.lat - t.lat), (bestTarget.lng - t.lng) * 0.82);
       if (t.cd <= 0) {
         bestTarget.hp -= Math.round(t.dmg * (t.team === 'player' ? playerAtkMult : enemyAtkMult));
-        t.cd = t.maxCd; t.fireFlash = 6;
+        t.cd = t.maxCd; t.fireFlash = 18;
         if (isPointInVision(t.lat, t.lng)) playSfx('turret_fire');
-        st.lasers.push({
-          lat1: t.lat, lng1: t.lng, lat2: bestTarget.lat, lng2: bestTarget.lng,
-          kind: 'turret', color: t.team === 'player' ? '#34d399' : '#f87171',
-          delay: 0, life: 8, maxLife: 8
+
+        // M60 대형 기관총 5발 연사 ("과-과-과-과-꽝!") — 쌍열 총구에서 큰 탄두가 순차 비행
+        const burstDelays = [0, 4, 8, 12, 17];
+        burstDelays.forEach((delay, b) => {
+          const isFinisher = (b === burstDelays.length - 1);
+          const side = (b % 2 === 0) ? -1 : 1;
+          st.lasers.push({
+            lat1: t.lat, lng1: t.lng,
+            lat2: bestTarget.lat + (Math.random() - 0.5) * 0.00005,
+            lng2: bestTarget.lng + (Math.random() - 0.5) * 0.00006,
+            kind: 'turret',
+            team: t.team,
+            side,
+            isHeavy: isFinisher,
+            color: t.team === 'player' ? '#facc15' : '#fb7185',
+            delay,
+            life: isFinisher ? 13 : 11,
+            maxLife: isFinisher ? 13 : 11
+          });
         });
       }
     }

@@ -1,5 +1,5 @@
 // =========================================================
-// 와이드 뷰포트 캔버스, 3D 방어 타워·사령부·유닛(50% 크기) + 연발 총알·포탄·미사일 렌더링, 미니맵
+// 와이드 뷰포트 캔버스, 3D 방어 타워(M60 대형 탄두 연사)·사령부·유닛(50% 크기) + 연발 총알·포탄·미사일, 미니맵
 // =========================================================
 
 const viewportEl = document.getElementById('gameViewport');
@@ -184,7 +184,7 @@ function drawMinimap() {
   minimapCtx.strokeRect(nw.x, nw.y, se.x - nw.x, se.y - nw.y);
 }
 
-// 슬림 고층 3D 군사 방어 타워
+// 슬림 고층 3D 군사 방어 타워 (연사 시 총신 반동 + 쌍열 섬광)
 function drawTurretShape(t, pt, frame, scale, tilt, squashY) {
   const isPlayer = (t.team === 'player');
   const atkLv = (isPlayer && battleState && battleState.upgrades) ? battleState.upgrades.atk : 0;
@@ -281,7 +281,8 @@ function drawTurretShape(t, pt, frame, scale, tilt, squashY) {
   ctx.fill();
   ctx.stroke();
 
-  const recoil = t.fireFlash > 2 ? -2.2 : 0;
+  const isFiringBurst = (t.fireFlash > 0 && t.fireFlash % 2 === 1);
+  const recoil = isFiringBurst ? -2.8 : 0;
   ctx.save();
   ctx.translate(0, topY - 2 * tilt);
   ctx.scale(0.5, 0.5 * squashY);
@@ -304,9 +305,9 @@ function drawTurretShape(t, pt, frame, scale, tilt, squashY) {
   ctx.fill();
   ctx.stroke();
 
-  if (t.fireFlash > 0) {
-    drawMuzzleFlash(22 + atkLv * 2, -3.4, 6.5 + atkLv, atkLv >= 3);
-    drawMuzzleFlash(22 + atkLv * 2, 3.4, 6.5 + atkLv, atkLv >= 3);
+  if (isFiringBurst) {
+    drawMuzzleFlash(22 + atkLv * 2, -3.4, 7.5 + atkLv, atkLv >= 3);
+    drawMuzzleFlash(22 + atkLv * 2, 3.4, 7.5 + atkLv, atkLv >= 3);
   }
   ctx.restore();
 
@@ -1348,7 +1349,7 @@ function drawBattle() {
       const p2 = project(l.lat2, l.lng2);
       const yOff = l.kind === 'fighter'
         ? (-23 * tilt * s)
-        : (l.kind === 'turret' ? (-32 * tilt * s) : (l.kind === 'tank' ? (-5 * tilt * s) : (-6 * tilt * s)));
+        : (l.kind === 'turret' ? (-33 * tilt * s) : (l.kind === 'tank' ? (-5 * tilt * s) : (-6 * tilt * s)));
 
       const sx = p1.x, sy = p1.y + yOff;
       const ex = p2.x, ey = p2.y - 4 * tilt * s;
@@ -1376,6 +1377,72 @@ function drawBattle() {
         ctx.arc(bx2, by2, 1.6 * scaleClamped, 0, Math.PI * 2);
         ctx.fillStyle = '#ffffff';
         ctx.fill();
+
+      } else if (l.kind === 'turret') {
+        // 포탑 M60 대형 기관총 연사 (쌍열 큰 기관총알 + 굵은 예광 궤적)
+        const isPlayerShot = (l.team === 'player' || l.color === '#facc15' || l.color === '#34d399');
+        const isHeavy = !!l.isHeavy;
+
+        const dx = ex - sx, dy = ey - sy;
+        const dist = Math.hypot(dx, dy) || 1;
+        const nx = -dy / dist, ny = dx / dist;
+        const barrelOff = (l.side || 0) * 2.4 * scaleClamped;
+        const muzzleFwd = 6 * scaleClamped;
+        const msx = sx + nx * barrelOff + (dx / dist) * muzzleFwd;
+        const msy = sy + ny * barrelOff + (dy / dist) * muzzleFwd;
+        const mex = ex + nx * barrelOff * 0.25;
+        const mey = ey + ny * barrelOff * 0.25;
+
+        const tTail = Math.max(0, t - (isHeavy ? 0.34 : 0.28));
+        const bx1 = msx + (mex - msx) * tTail;
+        const by1 = msy + (mey - msy) * tTail;
+        const bx2 = msx + (mex - msx) * t;
+        const by2 = msy + (mey - msy) * t;
+        const ang = Math.atan2(mey - msy, mex - msx);
+
+        // 굵은 외곽 예광 궤적
+        ctx.beginPath();
+        ctx.moveTo(bx1, by1);
+        ctx.lineTo(bx2, by2);
+        ctx.strokeStyle = isPlayerShot
+          ? (playerAtkLv >= 3 ? '#facc15' : '#fb923c')
+          : '#ef4444';
+        ctx.lineWidth = (isHeavy ? 5.6 : 4.2) * scaleClamped;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+
+        // 밝은 중심 코어 궤적
+        ctx.beginPath();
+        ctx.moveTo(bx1, by1);
+        ctx.lineTo(bx2, by2);
+        ctx.strokeStyle = isPlayerShot ? '#fef08a' : '#fecaca';
+        ctx.lineWidth = (isHeavy ? 2.8 : 2.0) * scaleClamped;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+
+        // 큰 기관총 탄두
+        ctx.save();
+        ctx.translate(bx2, by2);
+        ctx.rotate(ang);
+        const bw = (isHeavy ? 9.5 : 7.0) * scaleClamped;
+        const bh = (isHeavy ? 3.2 : 2.3) * scaleClamped;
+        ctx.fillStyle = isPlayerShot ? '#fffbeb' : '#fee2e2';
+        ctx.strokeStyle = isPlayerShot ? '#b45309' : '#991b1b';
+        ctx.lineWidth = 0.9 * scaleClamped;
+        ctx.beginPath();
+        ctx.moveTo(-bw * 0.55, -bh);
+        ctx.lineTo(bw * 0.2, -bh);
+        ctx.quadraticCurveTo(bw * 0.95, 0, bw * 0.2, bh);
+        ctx.lineTo(-bw * 0.55, bh);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+
+        // 착탄 순간 섬광 (마지막 "꽝!" 탄환은 더 큰 섬광)
+        if (l.life <= 2) {
+          drawMuzzleFlash(mex, mey, (isHeavy ? 13 : 6.5) * scaleClamped, isPlayerShot && playerAtkLv >= 3);
+        }
 
       } else if (l.kind === 'tank') {
         // 탱크 포탄 (포물선 + 불꽃 꼬리 + 착탄 섬광)
@@ -1449,7 +1516,6 @@ function drawBattle() {
         }
 
       } else {
-        // 방어 포탑 (레이저 빔)
         const isPlayerShot = (l.color === '#38bdf8' || l.color === '#34d399');
         const bonusW = (isPlayerShot && playerAtkLv > 0) ? playerAtkLv * 0.7 : 0;
         const baseW = 1.8 + bonusW;
