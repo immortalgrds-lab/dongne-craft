@@ -1,5 +1,5 @@
 // =========================================================
-// RTS 전투 루프 (연발 총알·포탄·미사일 + 진급 축하 연출 + 정지 시 유닛 분리 + 아군/적군 구분 사망음)
+// RTS 전투 루프 (HUD 피격 경고 + 공습 쿨타임 게이지 + 연발/포탄/미사일 + 진급 연출 + 정지 분리)
 // =========================================================
 
 function getLandmarkName(region) {
@@ -23,6 +23,7 @@ const STANDARD_AI = {
 
 const UPGRADE_COSTS = [120, 180, 250];
 const UPGRADE_TIMES = [300, 420, 540];
+const AIRSTRIKE_MAX_CD = 780;
 
 function upgradeBase(type, btnEl) {
   if (!battleState || battleState.ended) return;
@@ -148,6 +149,54 @@ function renderUpgradeButton(type, lv, prog, maxProg, energy) {
   }
 }
 
+function checkPlayerBaseDanger(st) {
+  const vignette = document.getElementById('baseDangerVignette');
+  if (!st || st.ended) {
+    vignette?.classList.remove('active');
+    return;
+  }
+  if (typeof st.lastPBaseHp !== 'number') st.lastPBaseHp = st.pBase.hp;
+
+  if (st.pBase.hp < st.lastPBaseHp) {
+    st.baseDangerTimer = 95;
+    const now = Date.now();
+    if (!st.lastBaseWarnToast || now - st.lastBaseWarnToast > 5500) {
+      st.lastBaseWarnToast = now;
+      showBattleToast('🚨 아군 사령부가 공격받고 있습니다!', 'red');
+      playSfx('error');
+    }
+  }
+  st.lastPBaseHp = st.pBase.hp;
+
+  if (st.baseDangerTimer > 0) {
+    st.baseDangerTimer--;
+    vignette?.classList.add('active');
+  } else {
+    vignette?.classList.remove('active');
+  }
+}
+
+function updateAirstrikeButtonUI(energy) {
+  const skillBtn = document.getElementById('skillBtn');
+  const skillCost = document.getElementById('skillCost');
+  if (!skillBtn || !skillCost || !battleState) return;
+
+  if (battleState.airstrikeCd > 0) {
+    const cdPct = Math.max(0, Math.min(100, Math.round((1 - battleState.airstrikeCd / AIRSTRIKE_MAX_CD) * 100)));
+    skillBtn.classList.add('disabled', 'recharging');
+    skillBtn.classList.remove('ready-glow');
+    skillBtn.style.setProperty('--cd-pct', `${cdPct}%`);
+    skillCost.textContent = Math.ceil(battleState.airstrikeCd / 60) + '초';
+  } else {
+    const canUse = energy >= 80;
+    skillBtn.classList.remove('recharging');
+    skillBtn.style.removeProperty('--cd-pct');
+    skillBtn.classList.toggle('disabled', !canUse);
+    skillBtn.classList.toggle('ready-glow', canUse);
+    skillCost.textContent = '⚡80';
+  }
+}
+
 function handleGuestCommandOnHost(cmd) {
   if (!battleState || battleState.ended) return;
   const st = battleState;
@@ -193,7 +242,7 @@ function handleGuestCommandOnHost(cmd) {
   } else if (cmd.type === 'AIRSTRIKE') {
     if (st.enemyAirstrikeCd > 0 || st.enemyEnergy < 80) return;
     st.enemyEnergy -= 80;
-    st.enemyAirstrikeCd = 780;
+    st.enemyAirstrikeCd = AIRSTRIKE_MAX_CD;
     spawnExplosion(cmd.lat, cmd.lng, 1.8);
     if (isPointInVision(cmd.lat, cmd.lng)) playSfx('explosion');
     st.units.forEach(u => {
@@ -458,6 +507,7 @@ function startBattle(region) {
     document.getElementById('battleRegionName').textContent = region.shortName;
     document.getElementById('minimapWrap')?.classList.add('hidden');
     document.getElementById('btnMinimapToggle')?.classList.remove('active');
+    document.getElementById('baseDangerVignette')?.classList.remove('active');
 
     canvas.style.display = 'block';
     resizeCanvas();
@@ -478,6 +528,9 @@ function startBattle(region) {
       airstrikeCd: 0,
       enemyAirstrikeCd: 0,
       turretArmed: false,
+      lastPBaseHp: pBase.hp,
+      baseDangerTimer: 0,
+      lastBaseWarnToast: 0,
       visualBounds,
       pBase, eBase, landmark, roadGraph, tallBuildings,
       units: [], turrets: [], lasers: [], effects: [], explosions: [], floatingTexts: [],
@@ -704,15 +757,7 @@ function updateBattleHUD() {
   document.getElementById('turretCost').textContent = `⚡${TURRET_SPEC.cost} (${myTurrets}/${TURRET_SPEC.maxCount})`;
   turretBtn.classList.toggle('disabled', myTurrets >= TURRET_SPEC.maxCount || e < TURRET_SPEC.cost);
 
-  const skillBtn = document.getElementById('skillBtn');
-  const skillCost = document.getElementById('skillCost');
-  if (battleState.airstrikeCd > 0) {
-    skillBtn.classList.add('disabled');
-    skillCost.textContent = Math.ceil(battleState.airstrikeCd / 60) + '초';
-  } else {
-    skillBtn.classList.toggle('disabled', e < 80);
-    skillCost.textContent = '⚡80';
-  }
+  updateAirstrikeButtonUI(e);
 
   const upg = battleState.upgrades;
   renderUpgradeButton('atk', upg.atk, upg.atkProg, upg.atkMax, e);
@@ -737,6 +782,8 @@ function battleLoop() {
     playSfx('select');
   }
 
+  checkPlayerBaseDanger(st);
+
   if (typeof isPvpGuest === 'function' && isPvpGuest()) {
     if (st.frame % 10 === 0) updateCursor();
     drawBattle();
@@ -749,7 +796,10 @@ function battleLoop() {
 
   st.energy = Math.min(999, st.energy + (st.landmark.owner === 'player' ? 0.28 : 0.12));
   st.enemyEnergy = Math.min(999, st.enemyEnergy + (st.landmark.owner === 'enemy' ? 0.28 : 0.12));
-  if (st.airstrikeCd > 0) st.airstrikeCd--;
+  if (st.airstrikeCd > 0) {
+    st.airstrikeCd--;
+    if (st.frame % 3 === 0) updateAirstrikeButtonUI(Math.floor(st.energy));
+  }
   if (st.enemyAirstrikeCd > 0) st.enemyAirstrikeCd--;
 
   const upg = st.upgrades;
@@ -912,7 +962,6 @@ function battleLoop() {
         if (isPointInVision(u.lat, u.lng)) playSfx(`${u.kind}_fire`);
 
         if (u.kind === 'marine') {
-          // 기관총 4발 연발 (시간차 + 미세 탄퍼짐)
           for (let b = 0; b < 4; b++) {
             st.lasers.push({
               lat1: u.lat, lng1: u.lng,
@@ -926,7 +975,6 @@ function battleLoop() {
             });
           }
         } else if (u.kind === 'tank') {
-          // 탱크 포탄 1발 (날아가는 포탄)
           st.lasers.push({
             lat1: u.lat, lng1: u.lng, lat2: target.lat, lng2: target.lng,
             kind: 'tank',
@@ -936,7 +984,6 @@ function battleLoop() {
             maxLife: 16
           });
         } else if (u.kind === 'fighter') {
-          // 전투기 미사일 2발 (양쪽 날개에서 순차 발사)
           for (let m = 0; m < 2; m++) {
             st.lasers.push({
               lat1: u.lat, lng1: u.lng,
@@ -1043,6 +1090,7 @@ function finishBattle(isWin, customDesc = null) {
   battleState.ended = true;
   cancelAnimationFrame(battleLoopId);
   setMapCursor('cursor-pan');
+  document.getElementById('baseDangerVignette')?.classList.remove('active');
 
   const modal = document.getElementById('resultModal');
   const resultBox = document.getElementById('resultBox');
@@ -1050,7 +1098,6 @@ function finishBattle(isWin, customDesc = null) {
   const desc = document.getElementById('resultDesc');
   const promoBanner = document.getElementById('promotionBanner');
 
-  // 승급 여부 확인을 위해 정복 전 계급 기록
   const prevCount = regions.filter(r => r.status === 'mine').length;
   const prevRank = (typeof getRankInfo === 'function') ? getRankInfo(prevCount) : { tier: 0, stars: '🎖️', title: '예비 지휘관' };
 
@@ -1158,8 +1205,13 @@ function closeResultAndReturn(delayRoomRemove = false) {
    'minimapWrap', 'baseUpgradePanel', 'btnFloatingClear', 'backToNationalBtn'].forEach(id => {
     document.getElementById(id)?.classList.add('hidden');
   });
+  document.getElementById('baseDangerVignette')?.classList.remove('active');
   document.getElementById('btnMinimapToggle')?.classList.remove('active');
-  document.getElementById('skillBtn')?.classList.remove('armed');
+  const skillBtn = document.getElementById('skillBtn');
+  if (skillBtn) {
+    skillBtn.classList.remove('armed', 'recharging', 'ready-glow');
+    skillBtn.style.removeProperty('--cd-pct');
+  }
   document.getElementById('turretBtn')?.classList.remove('armed');
 
   document.getElementById('lobbyUI')?.classList.remove('hidden');
