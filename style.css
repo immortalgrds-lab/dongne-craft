@@ -1154,3 +1154,125 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
   .promo-new-rank { font-size: 12px; padding: 2px 8px; }
   .result-box.is-promoted .result-desc { font-size: 12px; margin-bottom: 10px; }
 }
+
+/* ========== 전투 화면 HUD 안전 여백(노치 대응) & 시각 피드백 ========== */
+
+/* 1. 스마트폰 노치/카메라 홀/홈 바 안전 여백 적용 */
+.battle-top {
+  top: max(8px, env(safe-area-inset-top));
+  left: max(10px, env(safe-area-inset-left));
+  right: max(10px, env(safe-area-inset-right));
+  background: rgba(9, 14, 26, 0.88);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+.battle-toast {
+  top: calc(max(8px, env(safe-area-inset-top)) + 52px);
+}
+.unit-count-hud {
+  top: calc(max(8px, env(safe-area-inset-top)) + 48px);
+  left: max(10px, env(safe-area-inset-left));
+}
+.zoom-controls {
+  top: calc(max(8px, env(safe-area-inset-top)) + 52px);
+  right: max(10px, env(safe-area-inset-right));
+}
+.quick-tools {
+  bottom: max(10px, env(safe-area-inset-bottom));
+  left: max(10px, env(safe-area-inset-left));
+}
+.unit-quick-strip {
+  bottom: calc(max(10px, env(safe-area-inset-bottom)) + 44px);
+  left: max(10px, env(safe-area-inset-left));
+}
+.minimap-wrap {
+  bottom: calc(max(10px, env(safe-area-inset-bottom)) + 44px);
+  left: calc(max(10px, env(safe-area-inset-left)) + 116px);
+}
+.base-upgrade-panel {
+  bottom: calc(max(10px, env(safe-area-inset-bottom)) + 44px);
+  left: calc(max(10px, env(safe-area-inset-left)) + 116px);
+}
+.minimap-wrap:not(.hidden) ~ .base-upgrade-panel {
+  bottom: calc(max(10px, env(safe-area-inset-bottom)) + 184px);
+}
+.command-dock {
+  bottom: max(10px, env(safe-area-inset-bottom));
+  right: max(10px, env(safe-area-inset-right));
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+.prod-btn:not(.disabled) {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+@media (max-height: 520px) {
+  .quick-tools {
+    bottom: max(6px, env(safe-area-inset-bottom));
+    left: max(8px, env(safe-area-inset-left));
+  }
+  .unit-quick-strip {
+    bottom: calc(max(6px, env(safe-area-inset-bottom)) + 38px);
+    left: max(8px, env(safe-area-inset-left));
+  }
+  .minimap-wrap {
+    bottom: calc(max(6px, env(safe-area-inset-bottom)) + 38px);
+    left: calc(max(8px, env(safe-area-inset-left)) + 106px);
+  }
+  .base-upgrade-panel {
+    bottom: calc(max(6px, env(safe-area-inset-bottom)) + 38px);
+    left: calc(max(8px, env(safe-area-inset-left)) + 106px);
+  }
+  .minimap-wrap:not(.hidden) ~ .base-upgrade-panel {
+    bottom: calc(max(6px, env(safe-area-inset-bottom)) + 150px);
+  }
+  .command-dock {
+    bottom: max(6px, env(safe-area-inset-bottom));
+    right: max(8px, env(safe-area-inset-right));
+  }
+}
+
+/* 2. 아군 사령부 피격 시 화면 가장자리 붉은 경고 */
+@keyframes baseDangerPulse {
+  0%, 100% { opacity: 0.28; }
+  50%      { opacity: 0.9; }
+}
+.base-danger-vignette {
+  position: absolute;
+  inset: 0;
+  z-index: 950;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(circle at center, rgba(239, 68, 68, 0) 52%, rgba(220, 38, 38, 0.42) 86%, rgba(185, 28, 28, 0.72) 100%);
+  box-shadow: inset 0 0 42px rgba(239, 68, 68, 0.68);
+  transition: opacity 0.25s ease;
+}
+.base-danger-vignette.active {
+  animation: baseDangerPulse 0.85s ease-in-out infinite;
+}
+
+/* 3. 공습 쿨타임 충전 게이지 & 사용 가능 강조 */
+.skill-btn {
+  position: relative;
+  overflow: hidden;
+}
+.skill-btn.recharging {
+  opacity: 0.94;
+  border-color: #64748b;
+  background: linear-gradient(
+    to top,
+    rgba(220, 38, 38, 0.6) 0%,
+    rgba(220, 38, 38, 0.6) var(--cd-pct, 0%),
+    rgba(15, 23, 42, 0.92) var(--cd-pct, 0%),
+    rgba(15, 23, 42, 0.92) 100%
+  );
+  cursor: wait;
+}
+.skill-btn.recharging .cost {
+  color: #fde047;
+}
+@keyframes skillReadyGlow {
+  0%, 100% { box-shadow: 0 0 6px rgba(248, 113, 113, 0.45); border-color: #f87171; }
+  50%      { box-shadow: 0 0 16px rgba(250, 204, 21, 0.92); border-color: #fef08a; }
+}
+.skill-btn.ready-glow:not(.armed) {
+  animation: skillReadyGlow 1.6s ease-in-out infinite;
+}
