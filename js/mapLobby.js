@@ -186,21 +186,32 @@ function centerBattle() {
   }
 }
 
+function getRankInfo(count) {
+  if (count >= 10) return { tier: 4, stars: '★★★★', title: '지상전 사령관' };
+  if (count >= 6)  return { tier: 3, stars: '★★★',  title: '군단장' };
+  if (count >= 3)  return { tier: 2, stars: '★★',   title: '사단장' };
+  if (count >= 1)  return { tier: 1, stars: '★',    title: '지역 여단장' };
+  return { tier: 0, stars: '🎖️', title: '예비 지휘관' };
+}
+
 function updateProfileUI() {
   const bonus = getCommanderBonus();
   const myCount = bonus.count;
+  const rank = getRankInfo(myCount);
   const rankEl = document.getElementById('rankBadge');
   const progEl = document.getElementById('progressInfo');
 
-  if (myCount >= 5) rankEl.textContent = '👑 광역 총독';
-  else if (myCount >= 3) rankEl.textContent = '⭐ 군단장';
-  else if (myCount >= 1) rankEl.textContent = '🚩 지역 사령관';
-  else rankEl.textContent = '🎖️ 예비 지휘관';
+  if (rankEl) {
+    rankEl.className = `rank-badge rank-tier-${rank.tier}`;
+    rankEl.innerHTML = `<span class="rank-stars">${rank.stars}</span><span>${rank.title}</span>`;
+  }
 
-  if (myCount > 0) {
-    progEl.innerHTML = `내 영토 <b>${myCount}곳</b> <span style="color:#38bdf8;font-size:12px;">(⚡+${bonus.energy} · ❤️+${bonus.hpPct}%)</span>`;
-  } else {
-    progEl.innerHTML = `내 영토 <b>0곳</b>`;
+  if (progEl) {
+    if (myCount > 0) {
+      progEl.innerHTML = `내 영토 <b>${myCount}곳</b> <span style="color:#38bdf8;font-size:12px;">(⚡+${bonus.energy} · ❤️+${bonus.hpPct}%)</span>`;
+    } else {
+      progEl.innerHTML = `내 영토 <b>0곳</b>`;
+    }
   }
 }
 
