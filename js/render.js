@@ -1,5 +1,5 @@
 // =========================================================
-// 와이드 뷰포트 캔버스, 슬림 고층 3D 방어 타워·사령부·유닛(50% 크기, 정지된 점선원/사각) 렌더링, 미니맵
+// 와이드 뷰포트 캔버스, 3D 방어 타워·사령부·유닛(50% 크기) + 연발 총알·포탄·미사일 렌더링, 미니맵
 // =========================================================
 
 const viewportEl = document.getElementById('gameViewport');
@@ -1338,6 +1338,11 @@ function drawBattle() {
   });
 
   st.lasers.forEach(l => {
+    if (l.delay && l.delay > 0) {
+      l.delay--;
+      return;
+    }
+
     if (isPointInVision(l.lat1, l.lng1) || isPointInVision(l.lat2, l.lng2)) {
       const p1 = project(l.lat1, l.lng1);
       const p2 = project(l.lat2, l.lng2);
@@ -1345,26 +1350,125 @@ function drawBattle() {
         ? (-23 * tilt * s)
         : (l.kind === 'turret' ? (-32 * tilt * s) : (l.kind === 'tank' ? (-5 * tilt * s) : (-6 * tilt * s)));
 
-      const isPlayerShot = (l.color === '#38bdf8' || l.color === '#34d399');
-      const bonusW = (isPlayerShot && playerAtkLv > 0) ? playerAtkLv * 0.7 : 0;
-      const baseW = (l.kind === 'tank' ? 3.0 : 1.8) + bonusW;
+      const sx = p1.x, sy = p1.y + yOff;
+      const ex = p2.x, ey = p2.y - 4 * tilt * s;
+      const maxL = l.maxLife || 10;
+      const t = Math.max(0, Math.min(1, 1 - l.life / maxL));
+      const scaleClamped = Math.min(1.6, Math.max(0.75, s));
 
-      ctx.beginPath();
-      ctx.moveTo(p1.x, p1.y + yOff);
-      ctx.lineTo(p2.x, p2.y - 4 * tilt * s);
-      ctx.strokeStyle = (isPlayerShot && playerAtkLv >= 3)
-        ? '#facc15'
-        : (l.kind === 'tank' ? '#f59e0b' : l.color);
-      ctx.lineWidth = baseW * Math.min(1.8, Math.max(0.7, s));
-      ctx.stroke();
+      if (l.kind === 'marine') {
+        // 보병 기관총 연발 총알 (노란/흰 예광탄)
+        const tTail = Math.max(0, t - 0.24);
+        const bx1 = sx + (ex - sx) * tTail;
+        const by1 = sy + (ey - sy) * tTail;
+        const bx2 = sx + (ex - sx) * t;
+        const by2 = sy + (ey - sy) * t;
 
-      if (isPlayerShot && playerAtkLv >= 2) {
         ctx.beginPath();
-        ctx.moveTo(p1.x, p1.y + yOff);
-        ctx.lineTo(p2.x, p2.y - 4 * tilt * s);
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = Math.max(1, (baseW * 0.38) * Math.min(1.8, Math.max(0.7, s)));
+        ctx.moveTo(bx1, by1);
+        ctx.lineTo(bx2, by2);
+        ctx.strokeStyle = l.color;
+        ctx.lineWidth = 2.0 * scaleClamped;
+        ctx.lineCap = 'round';
         ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(bx2, by2, 1.6 * scaleClamped, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+
+      } else if (l.kind === 'tank') {
+        // 탱크 포탄 (포물선 + 불꽃 꼬리 + 착탄 섬광)
+        const arc = Math.sin(t * Math.PI) * 14 * scaleClamped;
+        const tTail = Math.max(0, t - 0.22);
+        const arcTail = Math.sin(tTail * Math.PI) * 14 * scaleClamped;
+
+        const tx = sx + (ex - sx) * t;
+        const ty = sy + (ey - sy) * t - arc;
+        const tx0 = sx + (ex - sx) * tTail;
+        const ty0 = sy + (ey - sy) * tTail - arcTail;
+
+        ctx.beginPath();
+        ctx.moveTo(tx0, ty0);
+        ctx.lineTo(tx, ty);
+        ctx.strokeStyle = 'rgba(251, 146, 60, 0.75)';
+        ctx.lineWidth = 3.2 * scaleClamped;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(tx, ty, 3.0 * scaleClamped, 0, Math.PI * 2);
+        ctx.fillStyle = '#fef08a';
+        ctx.fill();
+        ctx.strokeStyle = '#ea580c';
+        ctx.lineWidth = 1.2 * scaleClamped;
+        ctx.stroke();
+
+        if (l.life <= 2) {
+          drawMuzzleFlash(ex, ey, 9 * scaleClamped, false);
+        }
+
+      } else if (l.kind === 'fighter') {
+        // 전투기 미사일 (하얀 연기 궤적 + 미사일 탄체 + 추진 불꽃)
+        const tSmoke = Math.max(0, t - 0.42);
+        const mx0 = sx + (ex - sx) * tSmoke;
+        const my0 = sy + (ey - sy) * tSmoke;
+        const mx = sx + (ex - sx) * t;
+        const my = sy + (ey - sy) * t;
+        const ang = Math.atan2(ey - sy, ex - sx);
+
+        ctx.beginPath();
+        ctx.moveTo(mx0, my0);
+        ctx.lineTo(mx, my);
+        ctx.strokeStyle = 'rgba(226, 232, 240, 0.65)';
+        ctx.lineWidth = 2.6 * scaleClamped;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+
+        ctx.save();
+        ctx.translate(mx, my);
+        ctx.rotate(ang);
+        ctx.fillStyle = '#f97316';
+        ctx.beginPath();
+        ctx.moveTo(-4 * scaleClamped, -1.8 * scaleClamped);
+        ctx.lineTo(-9 * scaleClamped, 0);
+        ctx.lineTo(-4 * scaleClamped, 1.8 * scaleClamped);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#f8fafc';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 0.8;
+        ctx.fillRect(-4 * scaleClamped, -1.5 * scaleClamped, 8 * scaleClamped, 3 * scaleClamped);
+        ctx.fillStyle = l.color;
+        ctx.fillRect(2 * scaleClamped, -1.5 * scaleClamped, 2.5 * scaleClamped, 3 * scaleClamped);
+        ctx.restore();
+
+        if (l.life <= 2) {
+          drawMuzzleFlash(ex, ey, 8 * scaleClamped, false);
+        }
+
+      } else {
+        // 방어 포탑 (레이저 빔)
+        const isPlayerShot = (l.color === '#38bdf8' || l.color === '#34d399');
+        const bonusW = (isPlayerShot && playerAtkLv > 0) ? playerAtkLv * 0.7 : 0;
+        const baseW = 1.8 + bonusW;
+
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(ex, ey);
+        ctx.strokeStyle = (isPlayerShot && playerAtkLv >= 3) ? '#facc15' : l.color;
+        ctx.lineWidth = baseW * scaleClamped;
+        ctx.stroke();
+
+        if (isPlayerShot && playerAtkLv >= 2) {
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(ex, ey);
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = Math.max(1, (baseW * 0.38) * scaleClamped);
+          ctx.stroke();
+        }
       }
     }
     l.life--;

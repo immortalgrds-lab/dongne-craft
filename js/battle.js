@@ -1,5 +1,5 @@
 // =========================================================
-// RTS 전투 루프 (목적지 최단 거리 + 이동 중 겹침 허용 / 정지 시 자연 분리 + 아군/적군 구분 사망음)
+// RTS 전투 루프 (연발 총알·포탄·미사일 + 진급 축하 연출 + 정지 시 유닛 분리 + 아군/적군 구분 사망음)
 // =========================================================
 
 function getLandmarkName(region) {
@@ -852,7 +852,8 @@ function battleLoop() {
         if (isPointInVision(t.lat, t.lng)) playSfx('turret_fire');
         st.lasers.push({
           lat1: t.lat, lng1: t.lng, lat2: bestTarget.lat, lng2: bestTarget.lng,
-          kind: 'turret', color: t.team === 'player' ? '#34d399' : '#f87171', life: 8
+          kind: 'turret', color: t.team === 'player' ? '#34d399' : '#f87171',
+          delay: 0, life: 8, maxLife: 8
         });
       }
     }
@@ -909,11 +910,52 @@ function battleLoop() {
           spawnFloatingText(target.lat, target.lng, '상성!', '#facc15');
         }
         if (isPointInVision(u.lat, u.lng)) playSfx(`${u.kind}_fire`);
-        st.lasers.push({
-          lat1: u.lat, lng1: u.lng, lat2: target.lat, lng2: target.lng,
-          kind: u.kind, color: u.team === 'player' ? '#38bdf8' : '#f87171',
-          life: u.kind === 'tank' ? 12 : 8
-        });
+
+        if (u.kind === 'marine') {
+          // 기관총 4발 연발 (시간차 + 미세 탄퍼짐)
+          for (let b = 0; b < 4; b++) {
+            st.lasers.push({
+              lat1: u.lat, lng1: u.lng,
+              lat2: target.lat + (Math.random() - 0.5) * 0.00004,
+              lng2: target.lng + (Math.random() - 0.5) * 0.00005,
+              kind: 'marine',
+              color: u.team === 'player' ? '#fef08a' : '#fca5a5',
+              delay: b * 3,
+              life: 10,
+              maxLife: 10
+            });
+          }
+        } else if (u.kind === 'tank') {
+          // 탱크 포탄 1발 (날아가는 포탄)
+          st.lasers.push({
+            lat1: u.lat, lng1: u.lng, lat2: target.lat, lng2: target.lng,
+            kind: 'tank',
+            color: u.team === 'player' ? '#f59e0b' : '#ef4444',
+            delay: 0,
+            life: 16,
+            maxLife: 16
+          });
+        } else if (u.kind === 'fighter') {
+          // 전투기 미사일 2발 (양쪽 날개에서 순차 발사)
+          for (let m = 0; m < 2; m++) {
+            st.lasers.push({
+              lat1: u.lat, lng1: u.lng,
+              lat2: target.lat + (Math.random() - 0.5) * 0.00003,
+              lng2: target.lng + (Math.random() - 0.5) * 0.00003,
+              kind: 'fighter',
+              color: u.team === 'player' ? '#38bdf8' : '#f87171',
+              delay: m * 4,
+              life: 18,
+              maxLife: 18
+            });
+          }
+        } else {
+          st.lasers.push({
+            lat1: u.lat, lng1: u.lng, lat2: target.lat, lng2: target.lng,
+            kind: u.kind, color: u.team === 'player' ? '#38bdf8' : '#f87171',
+            delay: 0, life: 8, maxLife: 8
+          });
+        }
       }
     } else if (u.path.length > 0) {
       const wp = u.path[0];
