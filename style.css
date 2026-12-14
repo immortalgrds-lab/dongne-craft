@@ -1031,3 +1031,126 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
   .briefing-terr-list { max-height: 46px; }
   .briefing-start-btn { padding: 9px; font-size: 14px; }
 }
+
+/* ========== 승급(진급) 축하 연출 ========== */
+@keyframes promoBadgePop {
+  0%   { opacity: 0; transform: scale(0.75) translateY(8px); }
+  70%  { opacity: 1; transform: scale(1.06) translateY(-2px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.result-box.is-promoted {
+  width: min(440px, 92vw);
+  max-width: 440px;
+  border-color: #facc15;
+  background: linear-gradient(145deg, rgba(15, 23, 42, 0.98), rgba(30, 41, 59, 0.96));
+  box-shadow: 0 0 32px rgba(250, 204, 21, 0.55), 0 12px 32px rgba(0, 0, 0, 0.75);
+}
+
+.promotion-banner {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, rgba(120, 53, 15, 0.45), rgba(15, 23, 42, 0.92), rgba(2, 132, 199, 0.3));
+  border: 1.5px solid #facc15;
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  text-align: left;
+  animation: promoBadgePop 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+  box-shadow: inset 0 0 16px rgba(250, 204, 21, 0.18);
+}
+.promotion-banner::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 45%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(254, 240, 138, 0.28), transparent);
+  animation: rankShimmer 2.4s infinite;
+  pointer-events: none;
+}
+
+.promo-badge-top {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 1.6px;
+  color: #fde047;
+  text-align: center;
+  margin-bottom: 8px;
+  text-shadow: 0 0 8px rgba(250, 204, 21, 0.8);
+}
+
+.promo-content {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.promo-portrait-wrap {
+  width: 76px;
+  height: 92px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 2px solid #facc15;
+  background: radial-gradient(circle at 50% 30%, #1e3a8a, #090e1a);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 14px rgba(250, 204, 21, 0.5);
+}
+.promo-portrait {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+  display: block;
+}
+.promo-portrait-fallback {
+  font-size: 24px;
+  color: #fef08a;
+  text-shadow: 0 0 10px rgba(250, 204, 21, 0.9);
+}
+
+.promo-text-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.promo-congrats {
+  font-size: 14px;
+  font-weight: 900;
+  color: #ffffff;
+}
+.promo-rank-flow {
+  font-size: 12px;
+  color: #cbd5e1;
+  font-weight: bold;
+}
+.promo-new-rank {
+  display: inline-block;
+  align-self: flex-start;
+  background: linear-gradient(135deg, #b45309, #f59e0b);
+  border: 1.5px solid #fef08a;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 900;
+  padding: 3px 10px;
+  border-radius: 999px;
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.65);
+}
+
+@media (max-height: 460px) {
+  .result-box.is-promoted { padding: 12px 14px; }
+  .result-box.is-promoted .result-title { font-size: 18px; margin-bottom: 6px; }
+  .promotion-banner { padding: 7px 10px; margin-bottom: 8px; }
+  .promo-badge-top { margin-bottom: 5px; }
+  .promo-portrait-wrap { width: 58px; height: 70px; }
+  .promo-congrats { font-size: 13px; }
+  .promo-rank-flow { font-size: 11px; }
+  .promo-new-rank { font-size: 12px; padding: 2px 8px; }
+  .result-box.is-promoted .result-desc { font-size: 12px; margin-bottom: 10px; }
+}
