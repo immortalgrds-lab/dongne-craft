@@ -1,5 +1,5 @@
 // =========================================================
-// 와이드 뷰포트 캔버스 (그룹 이동 단일 점선·도착 지점 표시 + 적 포탑 조준 + 안개 4배 가속 + 미니맵 캐싱 + 탱크 1.5배·전투기 1.8배)
+// 와이드 뷰포트 2.5D 캔버스 (원근 스케일 · Y축 원근 정렬 · 2.5D 청사 랜드마크 & 깃발 · 통일 남동쪽 그림자/3면 명암)
 // =========================================================
 
 const viewportEl = document.getElementById('gameViewport');
@@ -27,6 +27,63 @@ function resizeCanvas() {
 }
 window.addEventListener('resize', resizeCanvas);
 resizeCanvas();
+
+function getSafePerspective(screenY) {
+  return (typeof getPerspectiveScale === 'function') ? getPerspectiveScale(screenY) : 1.0;
+}
+
+// 통일된 남동쪽(SE) 부드러운 접지 그림자
+function drawGroundShadow(rx, ry, tilt, squashY, offsetX = 5, offsetY = 4, alpha = 0.36) {
+  ctx.save();
+  ctx.scale(1, squashY);
+  const ox = offsetX * (0.4 + tilt * 0.9);
+  const oy = offsetY * (0.4 + tilt * 0.85);
+  const grad = ctx.createRadialGradient(ox, oy, rx * 0.22, ox, oy, rx);
+  grad.addColorStop(0, `rgba(9, 14, 26, ${alpha})`);
+  grad.addColorStop(0.7, `rgba(9, 14, 26, ${alpha * 0.55})`);
+  grad.addColorStop(1, 'rgba(9, 14, 26, 0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.ellipse(ox, oy, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+// 2.5D 가독성용 반투명 캡슐 라벨
+function drawLabelPill(text, x, y, fillColor = '#f8fafc', borderColor = 'rgba(148,163,184,0.6)', fontSize = 12) {
+  ctx.save();
+  ctx.font = `bold ${fontSize}px sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const tw = ctx.measureText(text).width;
+  const boxW = tw + 16;
+  const boxH = fontSize + 7;
+  const rx = x - boxW / 2;
+  const ry = y - boxH / 2;
+  const r = boxH / 2;
+
+  ctx.beginPath();
+  ctx.moveTo(rx + r, ry);
+  ctx.lineTo(rx + boxW - r, ry);
+  ctx.quadraticCurveTo(rx + boxW, ry, rx + boxW, ry + r);
+  ctx.lineTo(rx + boxW, ry + boxH - r);
+  ctx.quadraticCurveTo(rx + boxW, ry + boxH, rx + boxW - r, ry + boxH);
+  ctx.lineTo(rx + r, ry + boxH);
+  ctx.quadraticCurveTo(rx, ry + boxH, rx, ry + boxH - r);
+  ctx.lineTo(rx, ry + r);
+  ctx.quadraticCurveTo(rx, ry, rx + r, ry);
+  ctx.closePath();
+
+  ctx.fillStyle = 'rgba(9, 14, 26, 0.84)';
+  ctx.fill();
+  ctx.strokeStyle = borderColor;
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  ctx.fillStyle = fillColor;
+  ctx.fillText(text, x, y + 0.5);
+  ctx.restore();
+}
 
 function drawTargetReticle(pt, radius, frame, scale, squashY) {
   const pulse = 2 + Math.sin(frame * 0.2) * 2;
@@ -200,28 +257,216 @@ function drawMinimap() {
   minimapCtx.strokeRect(nw.x, nw.y, se.x - nw.x, se.y - nw.y);
 }
 
-// 슬림 고층 3D 군사 방어 타워 (연사 시 총신 반동 + 쌍열 섬광)
+// 2.5D 랜드마크 바닥 점령 구역 (유닛 아래에 그려짐)
+function drawLandmarkZone(lm, pt, scale, squashY) {
+  const lmColor = lm.owner === 'player' ? '#0284c7' : (lm.owner === 'enemy' ? '#dc2626' : '#d97706');
+  const progRatio = Math.abs(lm.progress) / 100;
+  const progColor = lm.progress >= 0 ? '#38bdf8' : '#ef4444';
+
+  ctx.save();
+  ctx.translate(pt.x, pt.y);
+  ctx.scale(scale, scale * squashY);
+
+  ctx.beginPath();
+  ctx.arc(0, 0, 31, 0, Math.PI * 2);
+  ctx.fillStyle = lmColor + '26';
+  ctx.fill();
+  ctx.strokeStyle = lmColor;
+  ctx.lineWidth = 2.2;
+  ctx.setLineDash([6, 4]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  if (progRatio > 0.01) {
+    ctx.beginPath();
+    ctx.arc(0, 0, 35, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progRatio);
+    ctx.strokeStyle = progColor;
+    ctx.lineWidth = 4.6;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// 2.5D 랜드마크 청사 건물 + 점령 진행도에 따라 올라가는 깃발
+function drawLandmarkBuilding(lm, pt, frame, scale, tilt, squashY) {
+  const isPlayer = lm.owner === 'player';
+  const isEnemy = lm.owner === 'enemy';
+  const accent = isPlayer ? '#38bdf8' : (isEnemy ? '#ef4444' : '#facc15');
+  const flagColor = lm.progress > 1 ? '#38bdf8' : (lm.progress < -1 ? '#ef4444' : '#facc15');
+  const flagDark = lm.progress > 1 ? '#0369a1' : (lm.progress < -1 ? '#991b1b' : '#b45309');
+
+  const plinthH = 5 * tilt;
+  const hallH = 19 * tilt;
+  const domeBaseY = -plinthH - hallH;
+  const poleH = 22 * tilt + 6;
+  const progRatio = Math.max(0.12, Math.min(1, Math.abs(lm.progress) / 100));
+
+  ctx.save();
+  ctx.translate(pt.x, pt.y);
+  ctx.scale(scale, scale);
+
+  // 남동쪽 접지 그림자
+  drawGroundShadow(26, 22, tilt, squashY, 7, 5, 0.38);
+
+  // 1. 석재 기단(계단)
+  const pW = 20, pD = 15 * squashY;
+  if (plinthH > 0.5) {
+    ctx.fillStyle = '#475569';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.0;
+    ctx.fillRect(-pW, pD - plinthH, pW * 2, plinthH);
+    ctx.strokeRect(-pW, pD - plinthH, pW * 2, plinthH);
+  }
+  ctx.fillStyle = '#94a3b8';
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 1.2;
+  ctx.fillRect(-pW, -pD - plinthH, pW * 2, pD * 2);
+  ctx.strokeRect(-pW, -pD - plinthH, pW * 2, pD * 2);
+
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillRect(-8, pD - plinthH - 3 * squashY, 16, 3 * squashY);
+
+  // 2. 청사 본관 3면 입체 외벽
+  const bW = 16, bD = 11 * squashY;
+  const botY = bD - plinthH;
+  const topY = -bD - plinthH - hallH;
+
+  if (hallH > 1) {
+    const frontGrad = ctx.createLinearGradient(0, botY - hallH, 0, botY);
+    frontGrad.addColorStop(0, '#e2e8f0');
+    frontGrad.addColorStop(1, '#94a3b8');
+    ctx.fillStyle = frontGrad;
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.1;
+    ctx.fillRect(-bW, botY - hallH, bW * 2, hallH);
+    ctx.strokeRect(-bW, botY - hallH, bW * 2, hallH);
+
+    // 우측 음영
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
+    ctx.fillRect(bW * 0.55, botY - hallH, bW * 0.45, hallH);
+
+    // 전면 기둥 4개
+    ctx.fillStyle = '#f8fafc';
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 0.7;
+    [-11, -5, 5, 11].forEach(cx => {
+      ctx.fillRect(cx - 1.3, botY - hallH + 2 * tilt, 2.6, hallH - 2 * tilt);
+      ctx.strokeRect(cx - 1.3, botY - hallH + 2 * tilt, 2.6, hallH - 2 * tilt);
+    });
+
+    // 중앙 현관 + 세력 띠
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(-2.8, botY - 8 * tilt, 5.6, 8 * tilt);
+    ctx.fillStyle = accent;
+    ctx.fillRect(-bW, botY - hallH, bW * 2, Math.max(2, 2.4 * tilt));
+  }
+
+  // 3. 청사 지붕 (밝은 상단면 + 좌상단 림 하이라이트)
+  const roofGrad = ctx.createLinearGradient(-bW, topY, bW, topY + bD * 2);
+  roofGrad.addColorStop(0, '#f8fafc');
+  roofGrad.addColorStop(0.55, '#cbd5e1');
+  roofGrad.addColorStop(1, '#64748b');
+  ctx.fillStyle = roofGrad;
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 1.2;
+  ctx.fillRect(-bW - 1, topY, (bW + 1) * 2, bD * 2);
+  ctx.strokeRect(-bW - 1, topY, (bW + 1) * 2, bD * 2);
+
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(-bW, topY + bD * 2 - 1);
+  ctx.lineTo(-bW, topY + 1);
+  ctx.lineTo(bW, topY + 1);
+  ctx.stroke();
+
+  // 지붕 중앙 세력 심볼 돔
+  const roofCenterY = domeBaseY;
+  ctx.beginPath();
+  ctx.ellipse(0, roofCenterY, 6.5, 6.5 * squashY, 0, 0, Math.PI * 2);
+  ctx.fillStyle = accent;
+  ctx.fill();
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 1.0;
+  ctx.stroke();
+
+  // 4. 국기 게양대 + 점령 진행도에 따라 올라가는 펄럭이는 깃발
+  const poleTopY = roofCenterY - poleH;
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 2.0;
+  ctx.beginPath();
+  ctx.moveTo(0, roofCenterY);
+  ctx.lineTo(0, poleTopY);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(0, poleTopY, 2.2, 0, Math.PI * 2);
+  ctx.fillStyle = '#fef08a';
+  ctx.fill();
+
+  const flagBaseY = roofCenterY - 4 - (poleH - 10) * progRatio;
+  const wave = Math.sin(frame * 0.14) * 2.2;
+  ctx.beginPath();
+  ctx.moveTo(0.8, flagBaseY);
+  ctx.quadraticCurveTo(7.5, flagBaseY - 2 + wave, 14.5, flagBaseY + 1 - wave * 0.6);
+  ctx.lineTo(13.5, flagBaseY + 8 - wave * 0.6);
+  ctx.quadraticCurveTo(7.0, flagBaseY + 6 + wave, 0.8, flagBaseY + 7.5);
+  ctx.closePath();
+  const fGrad = ctx.createLinearGradient(0, flagBaseY, 15, flagBaseY + 8);
+  fGrad.addColorStop(0, flagColor);
+  fGrad.addColorStop(1, flagDark);
+  ctx.fillStyle = fGrad;
+  ctx.fill();
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 0.8;
+  ctx.stroke();
+
+  // 5. 상태 라벨 캡슐
+  const lmName = lm.name || '랜드마크';
+  let lmLabel = `🏛️ ${lmName} (자원 ×2)`;
+  let textColor = '#f8fafc';
+  if (lm.contested) {
+    textColor = '#fde047';
+    lmLabel = `🏛️ ${lmName} 교전 중`;
+  } else if (isPlayer) {
+    textColor = '#7dd3fc';
+    lmLabel = `🏛️ ${lmName} 아군 점령! (×2⚡)`;
+  } else if (isEnemy) {
+    textColor = '#fca5a5';
+    lmLabel = `🏛️ ${lmName} 적군 점령!`;
+  } else if (lm.empty && Math.abs(lm.progress) > 1) {
+    textColor = '#cbd5e1';
+    lmLabel = `🏛️ ${lmName} 해제 중 ${Math.floor(Math.abs(lm.progress))}%`;
+  } else if (lm.progress > 1) {
+    textColor = '#7dd3fc';
+    lmLabel = `🏛️ ${lmName} 점령 중 ${Math.floor(lm.progress)}%`;
+  } else if (lm.progress < -1) {
+    textColor = '#fca5a5';
+    lmLabel = `🏛️ ${lmName} 적 점령 중 ${Math.floor(-lm.progress)}%`;
+  }
+  drawLabelPill(lmLabel, 0, poleTopY - 12, textColor, accent, 11.5);
+
+  ctx.restore();
+}
+
+// 슬림 고층 2.5D 군사 방어 타워 (3면 명암 + 남동쪽 그림자 + 쌍열 반동/섬광)
 function drawTurretShape(t, pt, frame, scale, tilt, squashY) {
   const isPlayer = (t.team === 'player');
   const atkLv = (isPlayer && battleState && battleState.upgrades) ? battleState.upgrades.atk : 0;
   const accent = isPlayer ? (atkLv >= 3 ? '#facc15' : '#34d399') : '#ef4444';
   const dark   = isPlayer ? '#065f46' : '#7f1d1d';
 
-  const padH = 5 * tilt;
-  const towerH = 26 * tilt;
+  const padH = 5.5 * tilt;
+  const towerH = 28 * tilt;
   const taper = 1 - 0.24 * tilt;
 
   ctx.save();
   ctx.translate(pt.x, pt.y);
   ctx.scale(scale, scale);
 
-  ctx.save();
-  ctx.scale(1, squashY);
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.44)';
-  ctx.beginPath();
-  ctx.ellipse(3 * tilt, 2, 9, 8, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
+  // 남동쪽 접지 + 기둥 투영 그림자
+  drawGroundShadow(13 + 5 * tilt, 10 + 3 * tilt, tilt, squashY, 6 + 6 * tilt, 4 + 3 * tilt, 0.42);
 
   const padRaw = [
     [-4, -8], [4, -8], [8, -4], [8, 4],
@@ -245,14 +490,14 @@ function drawTurretShape(t, pt, frame, scale, tilt, squashY) {
   };
 
   if (padH > 0.5) {
-    drawQuad(padBot, padTop, 6, 5, '#475569');
+    drawQuad(padBot, padTop, 6, 5, '#64748b');
     drawQuad(padBot, padTop, 5, 4, '#334155');
-    drawQuad(padBot, padTop, 4, 3, '#1e293b');
+    drawQuad(padBot, padTop, 4, 3, '#0f172a');
   }
   ctx.beginPath();
   padTop.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
   ctx.closePath();
-  ctx.fillStyle = '#64748b';
+  ctx.fillStyle = '#94a3b8';
   ctx.strokeStyle = '#1e293b';
   ctx.lineWidth = 1.0;
   ctx.fill();
@@ -261,7 +506,7 @@ function drawTurretShape(t, pt, frame, scale, tilt, squashY) {
   ctx.save();
   ctx.translate(0, -padH);
   ctx.scale(1, squashY);
-  ctx.strokeStyle = 'rgba(250, 204, 21, 0.7)';
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.72)';
   ctx.lineWidth = 0.9;
   ctx.setLineDash([2, 2]);
   ctx.beginPath();
@@ -278,20 +523,20 @@ function drawTurretShape(t, pt, frame, scale, tilt, squashY) {
   const shTop = shaftRaw.map(([x, y]) => ({ x: x * taper, y: y * taper * squashY - padH - towerH }));
 
   if (towerH > 1) {
-    drawQuad(shBot, shTop, 6, 5, isPlayer ? '#475569' : '#991b1b');
+    drawQuad(shBot, shTop, 6, 5, isPlayer ? '#64748b' : '#b91c1c');
     drawQuad(shBot, shTop, 5, 4, isPlayer ? '#334155' : '#7f1d1d');
-    drawQuad(shBot, shTop, 4, 3, isPlayer ? '#1e293b' : '#450a0a');
+    drawQuad(shBot, shTop, 4, 3, isPlayer ? '#0f172a' : '#450a0a');
 
     const midY = (shBot[4].y + shTop[4].y) / 2;
     ctx.fillStyle = accent;
-    ctx.fillRect(-1.9, midY - 1.2, 3.8, 2.4);
+    ctx.fillRect(-1.9, midY - 1.3, 3.8, 2.6);
   }
 
   const topY = -padH - towerH;
   ctx.beginPath();
   shTop.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
   ctx.closePath();
-  ctx.fillStyle = '#334155';
+  ctx.fillStyle = '#475569';
   ctx.strokeStyle = '#0f172a';
   ctx.lineWidth = 1.0;
   ctx.fill();
@@ -307,7 +552,7 @@ function drawTurretShape(t, pt, frame, scale, tilt, squashY) {
   ctx.fillStyle = '#0f172a';
   ctx.fillRect(3 + recoil, -4.8, 17 + atkLv * 2, 2.8);
   ctx.fillRect(3 + recoil, 2.0, 17 + atkLv * 2, 2.8);
-  ctx.fillStyle = atkLv >= 2 ? '#facc15' : '#cbd5e1';
+  ctx.fillStyle = atkLv >= 2 ? '#facc15' : '#e2e8f0';
   ctx.fillRect(14 + recoil, -4.4, 6.5 + atkLv * 1.5, 2.0);
   ctx.fillRect(14 + recoil, 2.4, 6.5 + atkLv * 1.5, 2.0);
 
@@ -352,15 +597,15 @@ function drawTurretShape(t, pt, frame, scale, tilt, squashY) {
   ctx.restore();
 }
 
-// 대형 2단 3D 장갑 사령부 기지 (미선택 사각 점선 / 선택 정지된 원 점선)
+// 대형 2단 2.5D 장갑 사령부 기지 (3면 명암 + 남동쪽 대형 그림자 + 캡슐 명패)
 function drawBaseShape(b, pt, frame, isSelected, scale, tilt, squashY) {
   const isPlayer = (b.team === 'player');
   const accent = isPlayer ? '#38bdf8' : '#ef4444';
   const dark   = isPlayer ? '#0369a1' : '#991b1b';
 
-  const padH = 7 * tilt;
-  const wallH1 = 17 * tilt;
-  const wallH2 = 12 * tilt;
+  const padH = 7.5 * tilt;
+  const wallH1 = 19 * tilt;
+  const wallH2 = 13 * tilt;
   const taper1 = 1 - 0.12 * tilt;
   const taper2 = 0.62;
 
@@ -393,15 +638,16 @@ function drawBaseShape(b, pt, frame, isSelected, scale, tilt, squashY) {
     ctx.restore();
   }
 
-  ctx.save();
-  ctx.scale(1, squashY);
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.48)';
-  ctx.fillRect(-35, -27, 79, 72);
-  ctx.restore();
+  // 부드러운 남동쪽(SE) 대형 그림자
+  drawGroundShadow(46 + 8 * tilt, 42 + 6 * tilt, tilt, squashY, 10 + 8 * tilt, 8 + 5 * tilt, 0.45);
 
   const py = 37 * squashY;
   if (padH > 0.5) {
-    ctx.fillStyle = '#334155';
+    const padWallGrad = ctx.createLinearGradient(-37, py - padH, 37, py);
+    padWallGrad.addColorStop(0, '#475569');
+    padWallGrad.addColorStop(0.65, '#334155');
+    padWallGrad.addColorStop(1, '#0f172a');
+    ctx.fillStyle = padWallGrad;
     ctx.strokeStyle = '#0f172a';
     ctx.lineWidth = 1.4;
     ctx.fillRect(-37, py - padH, 74, padH);
@@ -410,7 +656,11 @@ function drawBaseShape(b, pt, frame, isSelected, scale, tilt, squashY) {
   ctx.save();
   ctx.translate(0, -padH);
   ctx.scale(1, squashY);
-  ctx.fillStyle = '#64748b';
+  const padTopGrad = ctx.createLinearGradient(-37, -37, 37, 37);
+  padTopGrad.addColorStop(0, '#94a3b8');
+  padTopGrad.addColorStop(0.6, '#64748b');
+  padTopGrad.addColorStop(1, '#475569');
+  ctx.fillStyle = padTopGrad;
   ctx.strokeStyle = '#1e293b';
   ctx.lineWidth = 1.8;
   ctx.fillRect(-37, -37, 74, 74);
@@ -424,13 +674,13 @@ function drawBaseShape(b, pt, frame, isSelected, scale, tilt, squashY) {
 
   ctx.fillStyle = '#475569';
   ctx.fillRect(-10, 24, 20, 12);
-  ctx.fillStyle = 'rgba(250, 204, 21, 0.75)';
+  ctx.fillStyle = 'rgba(250, 204, 21, 0.78)';
   ctx.fillRect(-9, 32, 18, 2.2);
   ctx.restore();
 
   const drawHeavyTurret = (cx, cy) => {
     const sy = cy * squashY - padH;
-    const th = 10 * tilt;
+    const th = 10.5 * tilt;
     if (th > 0.5) {
       ctx.fillStyle = '#1e293b';
       ctx.strokeStyle = '#0f172a';
@@ -438,7 +688,7 @@ function drawBaseShape(b, pt, frame, isSelected, scale, tilt, squashY) {
       ctx.fillRect(cx - 6, sy - th, 12, th);
       ctx.strokeRect(cx - 6, sy - th, 12, th);
     }
-    ctx.fillStyle = '#475569';
+    ctx.fillStyle = '#64748b';
     ctx.strokeStyle = '#0f172a';
     ctx.lineWidth = 1.2;
     ctx.beginPath();
@@ -488,23 +738,23 @@ function drawBaseShape(b, pt, frame, isSelected, scale, tilt, squashY) {
   };
 
   if (wallH1 > 1) {
-    drawQuadWall(bot1, top1, 6, 5, isPlayer ? '#475569' : '#991b1b');
+    drawQuadWall(bot1, top1, 6, 5, isPlayer ? '#64748b' : '#b91c1c');
     drawQuadWall(bot1, top1, 5, 4, isPlayer ? '#334155' : '#7f1d1d');
-    drawQuadWall(bot1, top1, 4, 3, isPlayer ? '#1e293b' : '#450a0a');
+    drawQuadWall(bot1, top1, 4, 3, isPlayer ? '#0f172a' : '#450a0a');
 
     ctx.fillStyle = '#0f172a';
-    ctx.fillRect(-7.5, bot1[4].y - 10 * tilt, 15, 10 * tilt);
+    ctx.fillRect(-7.5, bot1[4].y - 11 * tilt, 15, 11 * tilt);
     ctx.strokeStyle = accent;
     ctx.lineWidth = 1.2;
-    ctx.strokeRect(-7.5, bot1[4].y - 10 * tilt, 15, 10 * tilt);
+    ctx.strokeRect(-7.5, bot1[4].y - 11 * tilt, 15, 11 * tilt);
   }
 
   ctx.beginPath();
   top1.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
   ctx.closePath();
   const roof1Grad = ctx.createLinearGradient(-28, top1[0].y, 28, top1[4].y);
-  roof1Grad.addColorStop(0, isPlayer ? '#64748b' : '#b91c1c');
-  roof1Grad.addColorStop(0.55, isPlayer ? '#334155' : '#7f1d1d');
+  roof1Grad.addColorStop(0, isPlayer ? '#94a3b8' : '#dc2626');
+  roof1Grad.addColorStop(0.55, isPlayer ? '#475569' : '#991b1b');
   roof1Grad.addColorStop(1, isPlayer ? '#1e293b' : '#450a0a');
   ctx.fillStyle = roof1Grad;
   ctx.strokeStyle = (isPlayer && isSelected) ? '#fef08a' : '#0f172a';
@@ -528,7 +778,7 @@ function drawBaseShape(b, pt, frame, isSelected, scale, tilt, squashY) {
   const top2 = basePtsRaw.map(([x, y]) => ({ x: x * (taper2 * 0.88), y: y * (taper2 * 0.88) * squashY + roof1Y - wallH2 }));
 
   if (wallH2 > 1) {
-    drawQuadWall(bot2, top2, 6, 5, isPlayer ? '#64748b' : '#b91c1c');
+    drawQuadWall(bot2, top2, 6, 5, isPlayer ? '#94a3b8' : '#dc2626');
     drawQuadWall(bot2, top2, 5, 4, isPlayer ? '#475569' : '#991b1b');
     drawQuadWall(bot2, top2, 4, 3, isPlayer ? '#1e293b' : '#450a0a');
 
@@ -540,7 +790,7 @@ function drawBaseShape(b, pt, frame, isSelected, scale, tilt, squashY) {
   ctx.beginPath();
   top2.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
   ctx.closePath();
-  ctx.fillStyle = isPlayer ? '#475569' : '#7f1d1d';
+  ctx.fillStyle = isPlayer ? '#64748b' : '#991b1b';
   ctx.strokeStyle = '#0f172a';
   ctx.lineWidth = 1.2;
   ctx.fill();
@@ -596,15 +846,19 @@ function drawBaseShape(b, pt, frame, isSelected, scale, tilt, squashY) {
   ctx.fillStyle = isPlayer ? '#22c55e' : '#ef4444';
   ctx.fillRect(-31, radarY - 18, 62 * ratio, 5);
 
-  ctx.fillStyle = '#0f172a';
-  ctx.font = 'bold 12px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText(isPlayer ? '아군 사령부' : '적군 사령부', 0, py + 15);
+  drawLabelPill(
+    isPlayer ? '아군 사령부' : '적군 사령부',
+    0,
+    py + 15,
+    isPlayer ? '#bae6fd' : '#fecaca',
+    accent,
+    11.5
+  );
 
   ctx.restore();
 }
 
-// 유닛 렌더링 (보병 기본 크기 유지 / 탱크 1.5배 / 전투기 1.8배)
+// 2.5D 유닛 렌더링 (보병 1.0배 / 탱크 1.5배 / 전투기 1.8배 + 통일 남동쪽 그림자 + 3면 입체 명암)
 function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY) {
   const isPlayer = (u.team === 'player');
   const atkLv = (isPlayer && battleState && battleState.upgrades) ? battleState.upgrades.atk : 0;
@@ -688,8 +942,8 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
 
     if (tilt > 0.15) {
       ctx.save();
-      ctx.strokeStyle = isSelected ? 'rgba(250, 204, 21, 0.65)' : 'rgba(148, 163, 184, 0.45)';
-      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = isSelected ? 'rgba(250, 204, 21, 0.65)' : 'rgba(148, 163, 184, 0.42)';
+      ctx.lineWidth = 1.3;
       ctx.setLineDash([3, 3]);
       ctx.beginPath();
       ctx.moveTo(0, 0);
@@ -699,11 +953,12 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
       ctx.restore();
     }
 
+    // 남동쪽 공중 투영 그림자
     ctx.save();
     ctx.scale(1, squashY);
-    ctx.translate(10 * (1 - tilt), 12 * (1 - tilt));
+    ctx.translate(10 + 9 * tilt, 10 + 7 * tilt);
     ctx.rotate(u.angle);
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
+    ctx.fillStyle = 'rgba(9, 14, 26, 0.30)';
     ctx.beginPath();
     ctx.moveTo(21, 0);
     ctx.lineTo(4, -4); ctx.lineTo(-4, -19); ctx.lineTo(-10, -16);
@@ -754,20 +1009,28 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
         ctx.fillStyle = '#0f172a';
         ctx.fill();
       } else {
-        const wingGrad = ctx.createLinearGradient(0, -19, 0, 19);
+        const wingGrad = ctx.createLinearGradient(-4, -19, 4, 19);
         if (isPlayer && defLv >= 1) {
-          wingGrad.addColorStop(0, '#0f172a');
-          wingGrad.addColorStop(0.5, defLv >= 2 ? '#e2e8f0' : '#94a3b8');
+          wingGrad.addColorStop(0, '#334155');
+          wingGrad.addColorStop(0.45, defLv >= 2 ? '#f8fafc' : '#cbd5e1');
           wingGrad.addColorStop(1, '#0f172a');
         } else {
-          wingGrad.addColorStop(0, isPlayer ? '#334155' : '#44403c');
-          wingGrad.addColorStop(0.5, isPlayer ? '#cbd5e1' : '#a8a29e');
+          wingGrad.addColorStop(0, isPlayer ? '#64748b' : '#78716c');
+          wingGrad.addColorStop(0.48, isPlayer ? '#e2e8f0' : '#d6d3d1');
           wingGrad.addColorStop(1, isPlayer ? '#1e293b' : '#292524');
         }
         ctx.fillStyle = wingGrad;
         ctx.strokeStyle = (isPlayer && defLv >= 2) ? '#38bdf8' : '#0f172a';
         ctx.lineWidth = (isPlayer && defLv >= 2) ? 1.8 : 1.3;
         ctx.fill();
+        ctx.stroke();
+
+        // 동체 상단 광택 스파인
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(-12, -0.6);
+        ctx.lineTo(17, -0.6);
         ctx.stroke();
 
         ctx.fillStyle = teamAccent;
@@ -794,7 +1057,7 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
         }
 
         const canopyGrad = ctx.createRadialGradient(8, -0.8, 0.5, 6.5, 0, 5.5);
-        canopyGrad.addColorStop(0, atkLv >= 3 ? '#fef08a' : '#bae6fd');
+        canopyGrad.addColorStop(0, atkLv >= 3 ? '#fef08a' : '#e0f2fe');
         canopyGrad.addColorStop(0.5, atkLv >= 3 ? '#f59e0b' : '#0284c7');
         canopyGrad.addColorStop(1, '#0c4a6e');
         ctx.fillStyle = canopyGrad;
@@ -821,18 +1084,18 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
     };
 
     if (tilt > 0.1) drawJetBody(0, false);
-    drawJetBody(3.5 * tilt, true);
+    drawJetBody(3.8 * tilt, true);
 
     if (tilt > 0.15) {
       const cosA = Math.cos(u.angle), sinA = Math.sin(u.angle);
       const tx = -11 * cosA;
-      const ty = (-11 * sinA) * squashY - flyHeight - 3.5 * tilt;
-      ctx.fillStyle = isPlayer ? '#64748b' : '#78716c';
+      const ty = (-11 * sinA) * squashY - flyHeight - 3.8 * tilt;
+      ctx.fillStyle = isPlayer ? '#94a3b8' : '#a8a29e';
       ctx.strokeStyle = '#0f172a';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(tx - 3, ty);
-      ctx.lineTo(tx - 6, ty - 7 * tilt);
+      ctx.lineTo(tx - 6, ty - 7.5 * tilt);
       ctx.lineTo(tx + 2, ty - 2 * tilt);
       ctx.closePath();
       ctx.fill();
@@ -841,18 +1104,14 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
 
   // ==================== 2. 전차 (TANK) ====================
   } else if (u.kind === 'tank') {
-    const hullH = 7.5 * tilt;
-    const turretH = 5.5 * tilt;
+    const hullH = 8.5 * tilt;
+    const turretH = 6.2 * tilt;
     const recoil = u.fireFlash > 3 ? -2.5 : 0;
 
-    ctx.save();
-    ctx.scale(1, squashY);
-    ctx.rotate(u.angle);
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.42)';
-    ctx.fillRect(-14, -11, 31, 26);
-    ctx.restore();
+    // 남동쪽 접지 그림자
+    drawGroundShadow(19, 15, tilt, squashY, 4.5, 3.8, 0.42);
 
-    const hullLayers = tilt > 0.1 ? 4 : 1;
+    const hullLayers = tilt > 0.1 ? 5 : 1;
     for (let i = 0; i < hullLayers; i++) {
       const yOff = (i / Math.max(1, hullLayers - 1)) * hullH;
       const isTop = (i === hullLayers - 1);
@@ -861,12 +1120,12 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
       ctx.scale(1, squashY);
       ctx.rotate(u.angle);
 
-      ctx.fillStyle = isTop ? '#1e293b' : '#0f172a';
+      ctx.fillStyle = isTop ? '#334155' : '#0f172a';
       ctx.fillRect(-15, -13, 30, 5.8);
       ctx.fillRect(-15, 7.2, 30, 5.8);
 
       if (isTop && defLv >= 1) {
-        ctx.fillStyle = defLv >= 2 ? '#38bdf8' : '#94a3b8';
+        ctx.fillStyle = defLv >= 2 ? '#38bdf8' : '#cbd5e1';
         ctx.strokeStyle = '#0f172a';
         ctx.lineWidth = 0.9;
         ctx.fillRect(-13, -14.8, 26, 2.4);
@@ -883,16 +1142,22 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
         ctx.strokeRect(13.2, -11, 3.2, 22);
       }
 
-      ctx.fillStyle = isTop
-        ? (isPlayer ? '#475569' : '#7f1d1d')
-        : (isPlayer ? '#1e293b' : '#450a0a');
+      if (isTop) {
+        const hullGrad = ctx.createLinearGradient(-13, -8.5, 13, 8.5);
+        hullGrad.addColorStop(0, isPlayer ? '#64748b' : '#b91c1c');
+        hullGrad.addColorStop(0.55, isPlayer ? '#475569' : '#7f1d1d');
+        hullGrad.addColorStop(1, isPlayer ? '#1e293b' : '#450a0a');
+        ctx.fillStyle = hullGrad;
+      } else {
+        ctx.fillStyle = isPlayer ? '#1e293b' : '#450a0a';
+      }
       ctx.strokeStyle = '#0f172a';
       ctx.lineWidth = 1;
       ctx.fillRect(-13, -8.5, 26, 17);
       if (isTop) {
         ctx.strokeRect(-13, -8.5, 26, 17);
         const treadShift = u.moving ? (frame % 6) : 0;
-        ctx.strokeStyle = '#64748b';
+        ctx.strokeStyle = '#94a3b8';
         for (let x = -13 + (treadShift * 0.7); x <= 13; x += 4.0) {
           ctx.beginPath();
           ctx.moveTo(x, -13); ctx.lineTo(x, -7.2);
@@ -905,7 +1170,7 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
       ctx.restore();
     }
 
-    const turretLayers = tilt > 0.1 ? 3 : 1;
+    const turretLayers = tilt > 0.1 ? 4 : 1;
     for (let i = 0; i < turretLayers; i++) {
       const yOff = hullH + (i / Math.max(1, turretLayers - 1)) * turretH;
       const isTop = (i === turretLayers - 1);
@@ -917,7 +1182,7 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
       if (isTop) {
         if (atkLv >= 2) {
           const barrelLen = atkLv >= 3 ? 23 : 20;
-          ctx.fillStyle = atkLv >= 3 ? '#1e293b' : '#475569';
+          ctx.fillStyle = atkLv >= 3 ? '#1e293b' : '#64748b';
           ctx.strokeStyle = '#0f172a';
           ctx.lineWidth = 1;
           ctx.fillRect(3 + recoil, -4.6, barrelLen, 3.2);
@@ -940,21 +1205,27 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
         } else {
           const barrelLen = atkLv >= 1 ? 22 : 19;
           const barrelW = atkLv >= 1 ? 4.8 : 4.0;
-          ctx.fillStyle = '#475569';
+          ctx.fillStyle = '#64748b';
           ctx.strokeStyle = '#0f172a';
           ctx.lineWidth = 1;
           ctx.fillRect(3 + recoil, -barrelW / 2, barrelLen, barrelW);
           ctx.strokeRect(3 + recoil, -barrelW / 2, barrelLen, barrelW);
-          ctx.fillStyle = atkLv >= 1 ? '#facc15' : '#64748b';
+          ctx.fillStyle = atkLv >= 1 ? '#facc15' : '#94a3b8';
           ctx.fillRect(10.5 + recoil, -3.1, 5.2, 6.2);
           ctx.fillStyle = '#0f172a';
           ctx.fillRect(barrelLen + 1.5 + recoil, -2.8, 2.8, 5.6);
         }
       }
 
-      ctx.fillStyle = isTop
-        ? (isPlayer ? '#1e3a5f' : '#991b1b')
-        : (isPlayer ? '#0f172a' : '#450a0a');
+      if (isTop) {
+        const turGrad = ctx.createLinearGradient(-7, -7, 8, 7);
+        turGrad.addColorStop(0, isPlayer ? '#38bdf8' : '#ef4444');
+        turGrad.addColorStop(0.4, isPlayer ? '#1e3a5f' : '#991b1b');
+        turGrad.addColorStop(1, isPlayer ? '#0f172a' : '#450a0a');
+        ctx.fillStyle = turGrad;
+      } else {
+        ctx.fillStyle = isPlayer ? '#0f172a' : '#450a0a';
+      }
       ctx.strokeStyle = isTop ? (defLv >= 2 ? '#facc15' : teamAccent) : '#0f172a';
       ctx.lineWidth = isTop && defLv >= 2 ? 2.0 : 1.3;
       ctx.beginPath();
@@ -1009,10 +1280,8 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
       const stride = u.moving ? Math.sin(frame * 0.32 + u.id) * 4.2 : 0;
       const bob = u.moving ? Math.abs(Math.cos(frame * 0.32 + u.id)) * 1.8 : 0;
 
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.38)';
-      ctx.beginPath();
-      ctx.ellipse(0, 1, 7.5, 4.5, 0, 0, Math.PI * 2);
-      ctx.fill();
+      // 남동쪽 접지 그림자
+      drawGroundShadow(9, 6, tilt, squashY, 3.2, 2.5, 0.42);
 
       ctx.strokeStyle = '#1e293b';
       ctx.lineWidth = 3.2;
@@ -1029,7 +1298,7 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
       ctx.strokeRect(faceDir === 1 ? -7.5 : 3.5, -16 - bob, 4, 8);
 
       const vestGrad = ctx.createLinearGradient(-5, -17 - bob, 5, -7 - bob);
-      vestGrad.addColorStop(0, isPlayer ? '#475569' : '#991b1b');
+      vestGrad.addColorStop(0, isPlayer ? '#64748b' : '#b91c1c');
       vestGrad.addColorStop(1, isPlayer ? '#1e293b' : '#450a0a');
       ctx.fillStyle = vestGrad;
       ctx.fillRect(-4.8, -16.5 - bob, 9.6, 10);
@@ -1050,7 +1319,7 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
       ctx.moveTo(0, -12.5 - bob);
       ctx.lineTo(gunX, -12.5 - bob + gunY);
       ctx.stroke();
-      ctx.strokeStyle = atkLv >= 2 ? '#38bdf8' : '#cbd5e1';
+      ctx.strokeStyle = atkLv >= 2 ? '#38bdf8' : '#e2e8f0';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.moveTo(gunX * 0.55, -12.5 - bob + gunY * 0.55);
@@ -1059,7 +1328,7 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
 
       const helmY = -20.5 - bob;
       const helmGrad = ctx.createRadialGradient(faceDir * 1.5, helmY - 1.5, 0.8, 0, helmY, 5.2);
-      helmGrad.addColorStop(0, isPlayer ? '#7dd3fc' : '#fca5a5');
+      helmGrad.addColorStop(0, isPlayer ? '#bae6fd' : '#fecaca');
       helmGrad.addColorStop(0.55, isPlayer ? '#0284c7' : '#dc2626');
       helmGrad.addColorStop(1, isPlayer ? '#0c4a6e' : '#7f1d1d');
       ctx.beginPath();
@@ -1070,7 +1339,7 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
       ctx.lineWidth = 1.2;
       ctx.stroke();
 
-      ctx.fillStyle = defLv >= 2 ? '#38bdf8' : 'rgba(255, 255, 255, 0.78)';
+      ctx.fillStyle = defLv >= 2 ? '#38bdf8' : 'rgba(255, 255, 255, 0.82)';
       ctx.fillRect(faceDir === 1 ? 1.2 : -4.4, helmY - 1.2, 3.4, 2.2);
 
       if (u.fireFlash > 0) {
@@ -1177,8 +1446,9 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
 function drawExplosions(st, s) {
   st.explosions.forEach(ex => {
     const pt = project(ex.lat, ex.lng);
+    const ps = s * getSafePerspective(pt.y);
     const t = 1 - ex.life / ex.maxLife;
-    const baseR = (10 + t * 30) * ex.scale * s;
+    const baseR = (10 + t * 30) * ex.scale * ps;
 
     ctx.save();
     ctx.translate(pt.x, pt.y);
@@ -1194,11 +1464,11 @@ function drawExplosions(st, s) {
     ctx.fill();
 
     ex.sparks.forEach(sp => {
-      const sx = sp.vx * t * 42 * ex.scale * s;
-      const sy = sp.vy * t * 42 * ex.scale * s - Math.sin(t * Math.PI) * 14 * s;
+      const sx = sp.vx * t * 42 * ex.scale * ps;
+      const sy = sp.vy * t * 42 * ex.scale * ps - Math.sin(t * Math.PI) * 14 * ps;
       ctx.fillStyle = `rgba(254, 240, 138, ${1 - t})`;
       ctx.beginPath();
-      ctx.arc(sx, sy, Math.max(1.2, 2.6 * (1 - t) * s), 0, Math.PI * 2);
+      ctx.arc(sx, sy, Math.max(1.2, 2.6 * (1 - t) * ps), 0, Math.PI * 2);
       ctx.fill();
     });
 
@@ -1215,13 +1485,22 @@ function drawBattle() {
   const { tilt, squashY } = get3DParams();
   const playerAtkLv = (st.upgrades) ? st.upgrades.atk : 0;
 
+  // 1. 전장 경계선
   if (st.visualBounds) {
     const sw = project(st.visualBounds[0][1], st.visualBounds[0][0]);
+    const se = project(st.visualBounds[0][1], st.visualBounds[1][0]);
     const ne = project(st.visualBounds[1][1], st.visualBounds[1][0]);
+    const nw = project(st.visualBounds[1][1], st.visualBounds[0][0]);
+    ctx.beginPath();
+    ctx.moveTo(sw.x, sw.y);
+    ctx.lineTo(se.x, se.y);
+    ctx.lineTo(ne.x, ne.y);
+    ctx.lineTo(nw.x, nw.y);
+    ctx.closePath();
     ctx.strokeStyle = 'rgba(56, 189, 248, 0.5)';
     ctx.lineWidth = 2;
     ctx.setLineDash([8, 6]);
-    ctx.strokeRect(sw.x, ne.y, ne.x - sw.x, sw.y - ne.y);
+    ctx.stroke();
     ctx.setLineDash([]);
   }
 
@@ -1229,6 +1508,11 @@ function drawBattle() {
   st.units.forEach(u => {
     if (u.team === 'player' && u.attackTargetId !== null) targetedIds.add(u.attackTargetId);
   });
+
+  // 2. 바닥 레이어: 랜드마크 점령 구역 + 집결지 + 그룹 이동 단일 점선
+  const lmPt = project(st.landmark.lat, st.landmark.lng);
+  const lmScale = s * getSafePerspective(lmPt.y);
+  drawLandmarkZone(st.landmark, lmPt, lmScale, squashY);
 
   if (st.baseSelected && st.rallyPoint) {
     const p1 = project(st.pBase.lat, st.pBase.lng);
@@ -1247,7 +1531,7 @@ function drawBattle() {
     ctx.fillText('🚩', p2.x, p2.y - 4);
   }
 
-  // 이동 경로 점선: 함께 이동 명령을 받은 유닛들은 부대 중심 → 클릭된 지점으로 단일 점선 표시
+  // 함께 이동 명령을 받은 유닛들은 부대 중심 → 클릭된 지점으로 단일 점선 표시
   const moveOrderGroups = new Map();
   st.units.forEach(u => {
     if (u.team === 'player' && u.path.length > 0) {
@@ -1307,9 +1591,8 @@ function drawBattle() {
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // 클릭된 정확한 이동 도착 지점 표시
     if (!grp.isChasing) {
-      const scaleClamped = Math.min(1.5, Math.max(0.85, s));
+      const scaleClamped = Math.min(1.5, Math.max(0.85, s * getSafePerspective(destPt.y)));
       ctx.save();
       ctx.translate(destPt.x, destPt.y);
       ctx.scale(1, squashY);
@@ -1326,97 +1609,73 @@ function drawBattle() {
     }
   });
 
-  const lmPt = project(st.landmark.lat, st.landmark.lng);
-  const lmColor = st.landmark.owner === 'player' ? '#0284c7' : (st.landmark.owner === 'enemy' ? '#dc2626' : '#d97706');
-  const progRatio = Math.abs(st.landmark.progress) / 100;
-  const progColor = st.landmark.progress >= 0 ? '#38bdf8' : '#ef4444';
+  // 3. 2.5D 지상 입체 오브젝트(사령부 · 랜드마크 청사 · 포탑 · 보병 · 탱크) 화면 Y축 원근 정렬
+  const groundRenderables = [];
+  const airRenderables = [];
 
-  ctx.save();
-  ctx.translate(lmPt.x, lmPt.y);
-  ctx.scale(s, s);
-  ctx.save();
-  ctx.scale(1, squashY);
-
-  ctx.beginPath();
-  ctx.arc(0, 0, 28, 0, Math.PI * 2);
-  ctx.strokeStyle = lmColor;
-  ctx.lineWidth = 2.5;
-  ctx.stroke();
-  ctx.fillStyle = lmColor + '33';
-  ctx.fill();
-
-  if (progRatio > 0.01) {
-    ctx.beginPath();
-    ctx.arc(0, 0, 32, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progRatio);
-    ctx.strokeStyle = progColor;
-    ctx.lineWidth = 4.5;
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  const lmName = st.landmark.name || '랜드마크';
-  ctx.font = 'bold 14px sans-serif';
-  ctx.textAlign = 'center';
-  let lmLabel = `🏛️ ${lmName} (주둔 시 자원 2배)`;
-  if (st.landmark.contested) {
-    ctx.fillStyle = '#d97706';
-    lmLabel = `🏛️ ${lmName} 교전 중`;
-  } else if (st.landmark.owner === 'player') {
-    ctx.fillStyle = '#0369a1';
-    lmLabel = `🏛️ ${lmName} 아군 점령! (×2⚡)`;
-  } else if (st.landmark.owner === 'enemy') {
-    ctx.fillStyle = '#b91c1c';
-    lmLabel = `🏛️ ${lmName} 적군 점령!`;
-  } else if (st.landmark.empty && Math.abs(st.landmark.progress) > 1) {
-    ctx.fillStyle = '#64748b';
-    lmLabel = `🏛️ ${lmName} 해제 중 ${Math.floor(Math.abs(st.landmark.progress))}%`;
-  } else if (st.landmark.progress > 1) {
-    ctx.fillStyle = '#0284c7';
-    lmLabel = `🏛️ ${lmName} 점령 중 ${Math.floor(st.landmark.progress)}%`;
-  } else if (st.landmark.progress < -1) {
-    ctx.fillStyle = '#dc2626';
-    lmLabel = `🏛️ ${lmName} 적 점령 중 ${Math.floor(-st.landmark.progress)}%`;
-  } else {
-    ctx.fillStyle = '#0f172a';
-  }
-  ctx.fillText(lmLabel, 0, -34 * squashY - 10);
-  ctx.restore();
+  groundRenderables.push({
+    sortY: lmPt.y,
+    draw: () => drawLandmarkBuilding(st.landmark, lmPt, st.frame, lmScale, tilt, squashY)
+  });
 
   [st.pBase, st.eBase].forEach(b => {
     if (b.team === 'enemy' && !b.discovered) return;
     const pt = project(b.lat, b.lng);
-    if (b.team === 'enemy' && targetedIds.has('enemyBase')) {
-      drawTargetReticle(pt, 44, st.frame, s, squashY);
-    }
-    drawBaseShape(b, pt, st.frame, b.team === 'player' && st.baseSelected, s, tilt, squashY);
+    const ps = s * getSafePerspective(pt.y);
+    groundRenderables.push({
+      sortY: pt.y,
+      draw: () => {
+        if (b.team === 'enemy' && targetedIds.has('enemyBase')) {
+          drawTargetReticle(pt, 44, st.frame, ps, squashY);
+        }
+        drawBaseShape(b, pt, st.frame, b.team === 'player' && st.baseSelected, ps, tilt, squashY);
+      }
+    });
   });
 
   st.turrets.forEach(t => {
     if (t.team === 'enemy' && !isPointInVision(t.lat, t.lng)) return;
     const pt = project(t.lat, t.lng);
-    if (t.team === 'enemy' && targetedIds.has(t.id)) {
-      drawTargetReticle(pt, 14, st.frame, s, squashY);
-    }
-    drawTurretShape(t, pt, st.frame, s, tilt, squashY);
+    const ps = s * getSafePerspective(pt.y);
+    groundRenderables.push({
+      sortY: pt.y,
+      draw: () => {
+        if (t.team === 'enemy' && targetedIds.has(t.id)) {
+          drawTargetReticle(pt, 14, st.frame, ps, squashY);
+        }
+        drawTurretShape(t, pt, st.frame, ps, tilt, squashY);
+      }
+    });
   });
 
-  const sortedUnits = [...st.units].sort((a, b) => {
-    const airDiff = (a.type === 'air' ? 1 : 0) - (b.type === 'air' ? 1 : 0);
-    if (airDiff !== 0) return airDiff;
-    return b.lat - a.lat;
-  });
-  sortedUnits.forEach(u => {
+  st.units.forEach(u => {
     if (u.team === 'enemy' && !isPointInVision(u.lat, u.lng)) return;
     const pt = project(u.lat, u.lng);
-    if (u.team === 'enemy' && targetedIds.has(u.id)) {
-      const kScale = (u.kind === 'fighter') ? 1.8 : (u.kind === 'tank' ? 1.5 : 1.0);
-      drawTargetReticle(pt, u.radius * 0.55 * kScale, st.frame, s, squashY);
-    }
+    const ps = s * getSafePerspective(pt.y);
     const isSel = (u.team === 'player' && st.selectedUnitIds.includes(u.id));
     const isHov = (u.id === hoveredUnitId);
-    drawUnitShape(u, pt, st.frame, isSel, isHov, s, tilt, squashY);
+    const item = {
+      sortY: pt.y,
+      draw: () => {
+        if (u.team === 'enemy' && targetedIds.has(u.id)) {
+          const kScale = (u.kind === 'fighter') ? 1.8 : (u.kind === 'tank' ? 1.5 : 1.0);
+          drawTargetReticle(pt, u.radius * 0.55 * kScale, st.frame, ps, squashY);
+        }
+        drawUnitShape(u, pt, st.frame, isSel, isHov, ps, tilt, squashY);
+      }
+    };
+    if (u.type === 'air') airRenderables.push(item);
+    else groundRenderables.push(item);
   });
 
+  groundRenderables.sort((a, b) => a.sortY - b.sortY);
+  groundRenderables.forEach(item => item.draw());
+
+  // 4. 공중 유닛(전투기)은 항상 지상 오브젝트 위에서 Y축 순으로 렌더링
+  airRenderables.sort((a, b) => a.sortY - b.sortY);
+  airRenderables.forEach(item => item.draw());
+
+  // 5. 투사체(보병 연발 · 포탑 M60 · 탱크 포탄 · 전투기 미사일)
   st.lasers.forEach(l => {
     if (l.delay && l.delay > 0) {
       l.delay--;
@@ -1426,15 +1685,17 @@ function drawBattle() {
     if (isPointInVision(l.lat1, l.lng1) || isPointInVision(l.lat2, l.lng2)) {
       const p1 = project(l.lat1, l.lng1);
       const p2 = project(l.lat2, l.lng2);
+      const ps1 = s * getSafePerspective(p1.y);
+      const ps2 = s * getSafePerspective(p2.y);
       const yOff = l.kind === 'fighter'
-        ? (-41.4 * tilt * s)
-        : (l.kind === 'turret' ? (-33 * tilt * s) : (l.kind === 'tank' ? (-7.5 * tilt * s) : (-6 * tilt * s)));
+        ? (-41.4 * tilt * ps1)
+        : (l.kind === 'turret' ? (-35.5 * tilt * ps1) : (l.kind === 'tank' ? (-8.2 * tilt * ps1) : (-6 * tilt * ps1)));
 
       const sx = p1.x, sy = p1.y + yOff;
-      const ex = p2.x, ey = p2.y - 4 * tilt * s;
+      const ex = p2.x, ey = p2.y - 4 * tilt * ps2;
       const maxL = l.maxLife || 10;
       const t = Math.max(0, Math.min(1, 1 - l.life / maxL));
-      const scaleClamped = Math.min(1.6, Math.max(0.75, s));
+      const scaleClamped = Math.min(1.75, Math.max(0.75, (ps1 + ps2) * 0.5));
 
       if (l.kind === 'marine') {
         const tTail = Math.max(0, t - 0.24);
@@ -1616,14 +1877,15 @@ function drawBattle() {
 
   st.effects.forEach(ef => {
     const pt = project(ef.lat, ef.lng);
+    const ps = s * getSafePerspective(pt.y);
     ctx.save();
     ctx.translate(pt.x, pt.y);
     ctx.scale(1, squashY);
     ctx.beginPath();
-    ctx.arc(0, 0, ef.r * s, 0, Math.PI * 2);
+    ctx.arc(0, 0, ef.r * ps, 0, Math.PI * 2);
     ctx.strokeStyle = ef.color;
     ctx.globalAlpha = ef.alpha;
-    ctx.lineWidth = 3 * Math.min(1.6, Math.max(0.8, s));
+    ctx.lineWidth = 3 * Math.min(1.6, Math.max(0.8, ps));
     ctx.stroke();
     ctx.restore();
     ef.r += (ef.maxR - ef.r) * 0.14;

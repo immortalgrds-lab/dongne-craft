@@ -1,5 +1,5 @@
 // =========================================================
-// RTS 전투 루프 (그룹 이동 단일 목적지 기록 + 적 포탑 집중 공격 + 이동 중 겹침 허용 + 층별 분리 + 맵 이동 최적화)
+// RTS 전투 루프 (전투 기본 2.5D 시점 전환 + 그룹 이동 단일 목적지 + 적 포탑 집중 공격 + 이동 중 겹침 허용 + 층별 분리)
 // =========================================================
 
 function getLandmarkName(region) {
@@ -355,7 +355,6 @@ function scanAndMergeTallBuildings() {
   battleState.tallBuildings = mergeBuildingBoxes([...battleState.tallBuildings, ...newlyFound]);
 }
 
-// 맵 드래그 중에는 건물 스캔을 미루고, 완전히 멈춘 뒤 0.45초 후 1회만 실행
 function scheduleTallBuildingScan() {
   if (mode !== 'battle' || !battleState) return;
   if (buildingScanTimer) clearTimeout(buildingScanTimer);
@@ -457,7 +456,7 @@ function startBattle(region) {
 
   document.getElementById('lobbyUI').classList.add('hidden');
   document.getElementById('loadingModal').classList.remove('hidden');
-  document.getElementById('loadingText').textContent = `${region.shortName} 3D 전장 분석 중...`;
+  document.getElementById('loadingText').textContent = `${region.shortName} 2.5D 전장 분석 중...`;
 
   lobbyMarkers.forEach(m => m.remove());
   lobbyMarkers = [];
@@ -587,11 +586,17 @@ function startBattle(region) {
       showBattleToast(`⚔️ ${region.shortName} 전장 입장 (🤖 AI 수비대)`, 'yellow');
     }
 
-    is3DView = false;
-    document.getElementById('btn3D').classList.toggle('active', false);
+    // 전투 기본 시점을 2.5D 쿼터뷰(46°)로 자동 전환
+    const defaultPitch = (typeof BATTLE_DEFAULT_PITCH === 'number') ? BATTLE_DEFAULT_PITCH : 46;
+    is3DView = true;
+    const btn3D = document.getElementById('btn3D');
+    if (btn3D) {
+      btn3D.classList.toggle('active', true);
+      btn3D.textContent = '3D';
+    }
     map.easeTo({
       center: [pBase.lng * 0.65 + lNode.lng * 0.35, pBase.lat * 0.65 + lNode.lat * 0.35],
-      zoom: 15.6, pitch: 0,
+      zoom: 15.8, pitch: defaultPitch,
       padding: { top: 56, bottom: 90, left: 40, right: 40 },
       duration: 750
     });
@@ -641,7 +646,6 @@ function getPairMinSep(a, b) {
   return (aR + bR) * 0.0000125;
 }
 
-// 목적지까지 직선 최단 거리 이동 (전투기는 고층 건물 회피 최단 항로)
 function setUnitRoadTarget(u, destLat, destLng) {
   if (u.type === 'air') {
     u.path = buildAirPathAvoidingBuildings(u.lat, u.lng, destLat, destLng, battleState.tallBuildings);
@@ -678,7 +682,6 @@ function assignFormationTargets(groupUnits, destLat, destLng, spacingLat) {
 function assignGroupRoadTarget(units, destLat, destLng) {
   if (!Array.isArray(units) || units.length === 0) return;
 
-  // 함께 명령받은 유닛들은 같은 그룹 ID와 클릭된 정확한 목적지 좌표를 공유 (단일 점선 표시용)
   const orderId = nextMoveOrderId++;
   const sharedDest = { lat: destLat, lng: destLng };
   units.forEach(u => {
@@ -686,7 +689,6 @@ function assignGroupRoadTarget(units, destLat, destLng) {
     u.moveOrderDest = sharedDest;
   });
 
-  // 지상(보병+탱크)과 공중(전투기)을 별도 대형으로 배치해 같은 층끼리만 간격 유지
   const groundUnits = units.filter(u => u.type !== 'air');
   const airUnits = units.filter(u => u.type === 'air');
 
@@ -710,7 +712,6 @@ function separateOverlappingUnits(st) {
       for (let j = i + 1; j < stoppedUnits.length; j++) {
         const b = stoppedUnits[j];
 
-        // 공중(전투기)과 지상(보병·탱크)은 정지 상태에서도 겹침 허용
         if (a.type !== b.type) continue;
 
         const minSep = getPairMinSep(a, b);
@@ -732,7 +733,6 @@ function separateOverlappingUnits(st) {
           const overlap = minSep - dist;
           const step = Math.min(overlap * 0.35, 0.000022);
 
-          // 이미 정지해 있던 유닛은 밀리지 않고, 방금 멈춘 유닛만 비켜서도록 가중치 부여
           const aSettled = (a.settledFrames || 0) > 15;
           const bSettled = (b.settledFrames || 0) > 15;
           let wA = 0.5, wB = 0.5;
@@ -761,7 +761,6 @@ function separateOverlappingUnits(st) {
   }
 }
 
-// 상단 아군 vs 적군 승세(유리함) 막대 그래프 갱신
 function updateLossGraph(st) {
   const pBar = document.getElementById('pLossBar');
   const eBar = document.getElementById('eLossBar');
@@ -993,7 +992,6 @@ function battleLoop() {
         t.cd = t.maxCd; t.fireFlash = 18;
         if (isPointInVision(t.lat, t.lng)) playSfx('turret_fire');
 
-        // M60 대형 기관총 5발 연사 ("과-과-과-과-꽝!") — 쌍열 총구에서 큰 탄두가 순차 비행
         const burstDelays = [0, 4, 8, 12, 17];
         burstDelays.forEach((delay, b) => {
           const isFinisher = (b === burstDelays.length - 1);
@@ -1120,7 +1118,6 @@ function battleLoop() {
       const wp = u.path[0];
       const dist = getDist(u.lat, u.lng, wp.lat, wp.lng);
 
-      // 최종 목적지에 같은 층 아군이 이미 정지해 있으면 바로 옆에서 깔끔하게 정지
       let blockedAtGoal = false;
       if (u.path.length === 1 && u.attackTargetId === null && dist < 0.00045) {
         for (const other of st.units) {
@@ -1145,7 +1142,7 @@ function battleLoop() {
           u.moveOrderId = null;
           u.moveOrderDest = null;
         } else {
-          u.moving = true; // 경유지 전환 중에도 계속 이동 상태 유지 (겹침 허용)
+          u.moving = true;
         }
       } else {
         const dLat = wp.lat - u.lat, dLng = wp.lng - u.lng;
@@ -1300,7 +1297,6 @@ function playPromotionSequence(prevRank, newRank) {
   document.getElementById('promoRankFlow').textContent = `${prevRank.title} ➔ ${newRank.stars} ${newRank.title}`;
   document.getElementById('promoNewRankBadge').textContent = `${newRank.stars} ${newRank.title}`;
 
-  // 카드 앞면(이전 계급) / 뒷면(새 계급) 이미지 세팅
   setPromoFaceImage(
     document.getElementById('promoPrevImg'),
     document.getElementById('promoPrevFallback'),
@@ -1314,7 +1310,6 @@ function playPromotionSequence(prevRank, newRank) {
     newRank.stars
   );
 
-  // 별 계급장 슬롯 생성
   const starWrap = document.getElementById('promoStarsStamp');
   const starCount = Math.max(1, Math.min(4, newRank.tier));
   if (starWrap) {
@@ -1327,12 +1322,10 @@ function playPromotionSequence(prevRank, newRank) {
     }
   }
 
-  // 1단계: 팡파레 + 폭죽 + 진동
   playSfx('promotion');
   spawnPromoConfetti();
   triggerPromoVibrate([40, 40, 80]);
 
-  // 2단계(0.55초): 3D 카드 뒤집기 변신 + 황금 섬광 + 회전 후광
   promoTimers.push(setTimeout(() => {
     const card = document.getElementById('promoCardInner');
     const halo = document.getElementById('promoHalo');
@@ -1347,7 +1340,6 @@ function playPromotionSequence(prevRank, newRank) {
     triggerPromoVibrate(55);
   }, 550));
 
-  // 3단계(1.05초~): 별 계급장 하나씩 "쾅! 쾅!" 낙인 + 팝업 흔들림
   const stars = starWrap ? starWrap.querySelectorAll('.promo-star-unit') : [];
   stars.forEach((starEl, idx) => {
     promoTimers.push(setTimeout(() => {
@@ -1365,7 +1357,6 @@ function playPromotionSequence(prevRank, newRank) {
   });
 }
 
-// 개발/테스트용 진급 연출 미리보기 (콘솔에서 previewPromotion(0, 1) 또는 previewPromotion(3, 4) 실행)
 function previewPromotion(fromTier = 0, toTier = 1) {
   const tierCounts = [0, 1, 3, 6, 10];
   const prevRank = (typeof getRankInfo === 'function')
@@ -1531,7 +1522,6 @@ function closeResultAndReturn(delayRoomRemove = false) {
   updateProfileUI();
   renderLobbyRegions();
 
-  // 4단계: 로비 복귀 후 상단 계급 배지 3초간 황금빛 반짝임
   if (pendingPromotionGlow) {
     pendingPromotionGlow = false;
     const rankEl = document.getElementById('rankBadge');

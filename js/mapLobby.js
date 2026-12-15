@@ -1,5 +1,5 @@
 // =========================================================
-// 벡터맵 초기화, 광역단체 자동 밀착 확대 + 동네 이름표 겹침 방지, 2단계 로비 UI + 사령관 브리핑
+// 벡터맵 초기화, 2.5D 기본 각도·원근 스케일·히트박스 보정, 광역 밀착 확대 + 동네 이름표 겹침 방지, 사령관 브리핑
 // =========================================================
 
 const KOREA_BOUNDS = [
@@ -11,6 +11,8 @@ const KOREA_FIT_BOUNDS = [
   [125.6, 33.1],
   [129.8, 38.6]
 ];
+
+const BATTLE_DEFAULT_PITCH = 46;
 
 const map = new maplibregl.Map({
   container: 'map',
@@ -30,7 +32,7 @@ let filterActive = false;
 let mode = 'lobby';
 let selectedProvince = null;
 let currentRegion = null;
-let is3DView = false;
+let is3DView = true;
 
 let battleState = null;
 let battleLoopId = null;
@@ -77,16 +79,27 @@ function get3DParams() {
   };
 }
 
+// 2.5D 원근감 스케일 (화면 위쪽=원거리 살짝 축소, 아래쪽=근거리 살짝 확대)
+function getPerspectiveScale(screenY) {
+  const { tilt } = get3DParams();
+  if (tilt <= 0.02) return 1.0;
+  const h = Math.max(1, (typeof canvas !== 'undefined' && canvas && canvas.height) ? canvas.height : window.innerHeight);
+  const ny = Math.max(0, Math.min(1, screenY / h));
+  return Math.max(0.76, Math.min(1.28, 1 + (ny - 0.5) * 0.48 * tilt));
+}
+
 function getUnitVisualOffsetY(u, scale, tilt) {
-  if (u.kind === 'fighter') return -46 * tilt * scale;
-  if (u.kind === 'tank') return -7 * tilt * scale;
-  if (u.kind === 'marine' && tilt > 0.25) return -12 * scale;
+  const kindScale = (u.kind === 'fighter') ? 1.8 : (u.kind === 'tank' ? 1.5 : 1.0);
+  const us = scale * 0.5 * kindScale;
+  if (u.kind === 'fighter') return -46 * tilt * us;
+  if (u.kind === 'tank') return -9 * tilt * us;
+  if (u.kind === 'marine' && tilt > 0.25) return -12 * us;
   return 0;
 }
 
 function getUnitHitDist(u, clickX, clickY) {
   const pt = project(u.lat, u.lng);
-  const s = getZoomScale();
+  const s = getZoomScale() * getPerspectiveScale(pt.y);
   const { tilt } = get3DParams();
   const offY = getUnitVisualOffsetY(u, s, tilt);
   const dGround = Math.hypot(pt.x - clickX, pt.y - clickY);
@@ -96,9 +109,9 @@ function getUnitHitDist(u, clickX, clickY) {
 
 function getBaseHitDist(b, clickX, clickY) {
   const pt = project(b.lat, b.lng);
-  const s = getZoomScale();
+  const s = getZoomScale() * getPerspectiveScale(pt.y);
   const { tilt } = get3DParams();
-  const offY = -18 * tilt * s;
+  const offY = -20 * tilt * s;
   const dGround = Math.hypot(pt.x - clickX, pt.y - clickY);
   const dVisual = Math.hypot(pt.x - clickX, (pt.y + offY) - clickY);
   return Math.min(dGround, dVisual);
@@ -181,7 +194,7 @@ function fitProvinceMap(prov, animate = true) {
   });
 }
 
-// 가까이 붙은 세부 동네 이름표(.region-tag)가 서로 가리지 않게 자동 분산 (지도 점 위치는 그대로 유지)
+// 가까이 붙은 세부 동네 이름표(.region-tag)가 서로 가리지 않게 자동 분산
 function spreadOverlappingRegionTags() {
   if (mode !== 'lobby' || !selectedProvince) return;
 
@@ -199,16 +212,7 @@ function spreadOverlappingRegionTags() {
 
   const items = tags.map((el, idx) => {
     const r = el.getBoundingClientRect();
-    return {
-      el,
-      idx,
-      x: r.left,
-      y: r.top,
-      w: r.width,
-      h: r.height,
-      dx: 0,
-      dy: 0
-    };
+    return { el, idx, x: r.left, y: r.top, w: r.width, h: r.height, dx: 0, dy: 0 };
   }).filter(it => it.w > 0 && it.h > 0);
 
   if (items.length < 2) return;
@@ -239,7 +243,6 @@ function spreadOverlappingRegionTags() {
             a.dx -= dir * shift;
             b.dx += dir * shift;
           } else {
-            // 위쪽 이름표는 위로 살짝 올리고, 아래쪽 이름표는 점을 가리지 않게 좌우로 비켜섬
             const lift = Math.min(overlapY * 0.65, 16);
             a.dy -= lift;
             const dir = Math.abs(bcx - acx) < 3 ? (j % 2 === 0 ? 1 : -1) : (bcx >= acx ? 1 : -1);
@@ -307,15 +310,24 @@ function backToNationalMap() {
 function toggle3DView() {
   playSfx('click');
   is3DView = !is3DView;
-  document.getElementById('btn3D').classList.toggle('active', is3DView);
-  map.easeTo({ pitch: is3DView ? 45 : 0, duration: 450 });
+  const btn = document.getElementById('btn3D');
+  if (btn) {
+    btn.classList.toggle('active', is3DView);
+    btn.textContent = is3DView ? '3D' : '2D';
+  }
+  map.easeTo({ pitch: is3DView ? BATTLE_DEFAULT_PITCH : 0, duration: 450 });
 }
 
 function centerBattle() {
   if (currentRegion) {
     const targetLng = battleState ? battleState.landmark.lng : currentRegion.lng;
     const targetLat = battleState ? battleState.landmark.lat : currentRegion.lat;
-    map.flyTo({ center: [targetLng, targetLat], zoom: 15.6, pitch: is3DView ? 45 : 0, duration: 400 });
+    map.flyTo({
+      center: [targetLng, targetLat],
+      zoom: 15.8,
+      pitch: is3DView ? BATTLE_DEFAULT_PITCH : 0,
+      duration: 400
+    });
   }
 }
 
@@ -393,7 +405,6 @@ function openCommanderBriefing(isIntro = false) {
     terrList.innerHTML = `<div class="territory-empty">아직 점령한 영토가 없습니다. 첫 지역을 정복해 <b>★ 지역 여단장</b>으로 진급하세요!</div>`;
   }
 
-  // 계급별 캐릭터 이미지(images/rank_0.png ~ rank_4.png) 자동 로드, 없으면 기본 휘장 표시
   if (img && fallback) {
     img.classList.add('hidden');
     fallback.classList.remove('hidden');
