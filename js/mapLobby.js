@@ -229,8 +229,9 @@ function openCommanderBriefing(isIntro = false) {
   const myRegions = regions.filter(r => r.status === 'mine');
   const rank = getRankInfo(myRegions.length);
 
-  const nickBtnText = document.getElementById('nicknameBtn')?.textContent?.replace('✏️', '').trim();
-  const commanderName = (nickBtnText && nickBtnText !== '닉네임') ? nickBtnText : '지휘관';
+  const commanderName = (typeof myNickname !== 'undefined' && myNickname)
+    ? myNickname
+    : '지휘관';
 
   const wrap = document.getElementById('briefingPortraitWrap');
   const img = document.getElementById('briefingPortraitImg');
@@ -396,7 +397,10 @@ function openSheet(region) {
     btnEl.classList.add('btn-online');
     btnEl.onclick = () => { playSfx('click'); joinOrCreatePvpRoom(region); };
   } else {
-    descEl.innerHTML = `상태: <b>정복자 오프라인</b><br>현재 정복자: ${region.owner} (현재 대결 불가)`;
+    const remainTxt = (typeof formatRemainReclaimTime === 'function' && typeof region.reclaimRemainMs === 'number')
+      ? `<br><span style="color:#fde047; font-size:12px;">⏳ ${formatRemainReclaimTime(region.reclaimRemainMs)}</span>`
+      : '';
+    descEl.innerHTML = `상태: <b>정복자 오프라인</b><br>현재 정복자: ${region.owner} (현재 대결 불가)${remainTxt}`;
     btnEl.textContent = '↩️ 지도로 돌아가기 (도전 불가)';
     btnEl.classList.add('btn-offline');
     btnEl.onclick = () => { playSfx('click'); closeSheet(true); };
