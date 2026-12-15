@@ -1809,3 +1809,23 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
 #battleUI .command-dock {
   background: rgba(9, 14, 26, 0.92);
 }
+
+/* ========== 광역단체 세부 동네 마커 겹침 방지 & 모바일 최적화 ========== */
+.region-tag {
+  transition: transform 0.18s ease;
+}
+.region-marker:hover {
+  z-index: 20;
+}
+@media (max-height: 520px) {
+  .region-tag {
+    font-size: 11px;
+    padding: 2px 7px;
+    margin-bottom: 3px;
+  }
+  .region-dot {
+    width: 18px;
+    height: 18px;
+    border-width: 2.5px;
+  }
+}
