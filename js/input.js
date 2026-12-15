@@ -1,5 +1,5 @@
 // =========================================================
-// PC 마우스 + 모바일 양손 동시 터치 조작 (탱크 1.5배·전투기 1.8배 선택/타겟 판정 반영 + 포탑 선택 불가 + '선택' 버튼 토글)
+// PC 마우스 + 모바일 양손 동시 터치 조작 (프레임 동기화 맵 이동·관성 스크롤 + 탱크 1.5배·전투기 1.8배 판정 + 포탑 선택 불가)
 // =========================================================
 
 const mapEl = document.getElementById('map');
@@ -35,6 +35,44 @@ let touchState = null;
 let lastTouchTime = 0;
 let lastUnitTap = { kind: null, time: 0 };
 let toastTimer = null;
+
+// 전투 중 부드러운 맵 이동을 위한 프레임 누적 & 관성 상태
+let pendingPanX = 0;
+let pendingPanY = 0;
+const panInertia = { vx: 0, vy: 0 };
+
+function resetBattlePanState() {
+  pendingPanX = 0;
+  pendingPanY = 0;
+  panInertia.vx = 0;
+  panInertia.vy = 0;
+}
+
+function isBattleMapGliding() {
+  return Math.abs(panInertia.vx) > 0.35 || Math.abs(panInertia.vy) > 0.35;
+}
+
+// battleLoop에서 drawBattle() 직전에 호출해 지도와 유닛 캔버스를 정확히 같은 프레임에 이동
+function applyBattleMapPan() {
+  if (mode !== 'battle' || !battleState) return;
+
+  if (pendingPanX !== 0 || pendingPanY !== 0) {
+    map.panBy([pendingPanX, pendingPanY], { animate: false });
+    pendingPanX = 0;
+    pendingPanY = 0;
+    return;
+  }
+
+  if (!touchState && !isPanningMap && isBattleMapGliding()) {
+    map.panBy([panInertia.vx, panInertia.vy], { animate: false });
+    panInertia.vx *= 0.88;
+    panInertia.vy *= 0.88;
+    if (Math.hypot(panInertia.vx, panInertia.vy) <= 0.4) {
+      panInertia.vx = 0;
+      panInertia.vy = 0;
+    }
+  }
+}
 
 function isPvpGuest() {
   return typeof mpState !== 'undefined' && mpState.active && mpState.role === 'guest';
@@ -165,6 +203,7 @@ function toggleMinimap() {
   wrap.classList.toggle('hidden', !willOpen);
   btn?.classList.toggle('active', willOpen);
   playSfx('click');
+  if (willOpen && typeof drawMinimap === 'function') drawMinimap();
 }
 
 function toggleUnitDetail() {
@@ -290,6 +329,7 @@ function latLngToMinimap(lat, lng) {
 
 function panFromMinimapClientPt(clientX, clientY) {
   if (!battleState || !battleState.visualBounds) return;
+  resetBattlePanState();
   const rect = minimapCanvas.getBoundingClientRect();
   const mx = Math.max(0, Math.min(rect.width, clientX - rect.left));
   const my = Math.max(0, Math.min(rect.height, clientY - rect.top));
@@ -407,6 +447,9 @@ mapContainer.addEventListener('mousedown', (e) => {
   }
   if (!battleState || battleState.ended) return;
 
+  panInertia.vx = 0;
+  panInertia.vy = 0;
+
   const rect = mapContainer.getBoundingClientRect();
   const localX = e.clientX - rect.left;
   const localY = e.clientY - rect.top;
@@ -439,7 +482,8 @@ window.addEventListener('mousemove', (e) => {
     const dx = e.clientX - panLastClientPt.x;
     const dy = e.clientY - panLastClientPt.y;
     panLastClientPt = { x: e.clientX, y: e.clientY };
-    map.panBy([-dx, -dy], { animate: false });
+    pendingPanX += -dx;
+    pendingPanY += -dy;
   }
   if (dragBox) {
     dragBox.curX = pt.x;
@@ -472,6 +516,9 @@ mapContainer.addEventListener('touchstart', (e) => {
   if (mode !== 'battle' || !battleState || battleState.ended) return;
 
   e.preventDefault();
+  panInertia.vx = 0;
+  panInertia.vy = 0;
+
   const rect = mapContainer.getBoundingClientRect();
   const mt = e.targetTouches;
 
@@ -479,7 +526,14 @@ mapContainer.addEventListener('touchstart', (e) => {
     const t = mt[0];
     const lx = t.clientX - rect.left;
     const ly = t.clientY - rect.top;
-    touchState = { type: 'pan', startX: lx, startY: ly, lastX: lx, lastY: ly, moved: false };
+    touchState = {
+      type: 'pan',
+      startX: lx, startY: ly,
+      lastX: lx, lastY: ly,
+      lastTime: performance.now(),
+      vx: 0, vy: 0,
+      moved: false
+    };
   } else if (mt.length === 2) {
     dragBox = null;
     const t1 = mt[0], t2 = mt[1];
@@ -515,10 +569,26 @@ mapContainer.addEventListener('touchmove', (e) => {
     const lx = t.clientX - rect.left;
     const ly = t.clientY - rect.top;
     const moveThreshold = (battleState.turretArmed || battleState.airstrikeArmed) ? 16 : 8;
-    if (!touchState.moved && Math.hypot(lx - touchState.startX, ly - touchState.startY) > moveThreshold) touchState.moved = true;
+    if (!touchState.moved && Math.hypot(lx - touchState.startX, ly - touchState.startY) > moveThreshold) {
+      touchState.moved = true;
+      touchState.lastX = lx;
+      touchState.lastY = ly;
+      touchState.lastTime = performance.now();
+      return;
+    }
 
     if (touchState.type === 'pan' && touchState.moved) {
-      map.panBy([-(lx - touchState.lastX), -(ly - touchState.lastY)], { animate: false });
+      const dx = -(lx - touchState.lastX);
+      const dy = -(ly - touchState.lastY);
+      pendingPanX += dx;
+      pendingPanY += dy;
+
+      const now = performance.now();
+      const dt = Math.max(8, Math.min(40, now - (touchState.lastTime || now - 16)));
+      const scaleToFrame = 16 / dt;
+      touchState.vx = touchState.vx * 0.45 + (dx * scaleToFrame) * 0.55;
+      touchState.vy = touchState.vy * 0.45 + (dy * scaleToFrame) * 0.55;
+      touchState.lastTime = now;
     }
     touchState.lastX = lx;
     touchState.lastY = ly;
@@ -532,6 +602,12 @@ mapContainer.addEventListener('touchend', (e) => {
   if (e.targetTouches.length === 0) {
     if (touchState.type === 'pan' && !touchState.moved) {
       handleMobileTap({ x: touchState.startX, y: touchState.startY });
+    } else if (touchState.type === 'pan' && touchState.moved) {
+      const age = performance.now() - (touchState.lastTime || 0);
+      if (age < 90) {
+        panInertia.vx = Math.max(-34, Math.min(34, touchState.vx || 0));
+        panInertia.vy = Math.max(-34, Math.min(34, touchState.vy || 0));
+      }
     }
     touchState = null;
   }

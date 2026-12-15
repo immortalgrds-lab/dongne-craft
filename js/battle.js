@@ -1,5 +1,5 @@
 // =========================================================
-// RTS 전투 루프 (지상/공중 층별 겹침 방지 + 진급 연출 풀패키지 + 포탑 M60 연사 + HUD 피격 경고 + 공습 게이지)
+// RTS 전투 루프 (맵 이동 최적화·건물 스캔 디바운스 + 지상/공중 층별 겹침 방지 + 진급 풀패키지 + 포탑 M60 연사)
 // =========================================================
 
 function getLandmarkName(region) {
@@ -341,6 +341,8 @@ function findFairLandmarkNode(roadGraph, pNode, eNode) {
   return findNearestRoadNode(roadGraph, (pNode.lat + eNode.lat) / 2, (pNode.lng + eNode.lng) / 2);
 }
 
+let buildingScanTimer = null;
+
 function scanAndMergeTallBuildings() {
   if (mode !== 'battle' || !battleState) return;
   const newlyFound = extractTallBuildingsFromVectorMap(map, 100);
@@ -348,7 +350,20 @@ function scanAndMergeTallBuildings() {
   battleState.tallBuildings = mergeBuildingBoxes([...battleState.tallBuildings, ...newlyFound]);
 }
 
-map.on('moveend', scanAndMergeTallBuildings);
+// 맵 드래그 중에는 건물 스캔을 미루고, 완전히 멈춘 뒤 0.45초 후 1회만 실행 (버벅임 핵심 해결)
+function scheduleTallBuildingScan() {
+  if (mode !== 'battle' || !battleState) return;
+  if (buildingScanTimer) clearTimeout(buildingScanTimer);
+  buildingScanTimer = setTimeout(() => {
+    buildingScanTimer = null;
+    if (mode !== 'battle' || !battleState) return;
+    if (touchState || isPanningMap) return;
+    if (typeof isBattleMapGliding === 'function' && isBattleMapGliding()) return;
+    scanAndMergeTallBuildings();
+  }, 450);
+}
+
+map.on('moveend', scheduleTallBuildingScan);
 
 function tryBuildEnemyTurret(st) {
   const enemyTurrets = st.turrets.filter(t => t.team === 'enemy');
@@ -429,6 +444,7 @@ function runEnemyAI(st) {
 
 function startBattle(region) {
   closeSheet(false);
+  if (typeof resetBattlePanState === 'function') resetBattlePanState();
   mode = 'battle';
   currentRegion = region;
   nextUnitId = 1;
@@ -839,8 +855,9 @@ function battleLoop() {
 
   if (typeof isPvpGuest === 'function' && isPvpGuest()) {
     if (st.frame % 10 === 0) updateCursor();
+    if (typeof applyBattleMapPan === 'function') applyBattleMapPan();
     drawBattle();
-    drawMinimap();
+    if (st.frame % 3 === 0) drawMinimap();
     battleLoopId = requestAnimationFrame(battleLoop);
     return;
   }
@@ -1163,8 +1180,9 @@ function battleLoop() {
 
   if (isPvpHost && st.frame % 6 === 0) pushHostBattleState(st, null);
   if (st.frame % 10 === 0) { updateBattleHUD(); updateCursor(); }
+  if (typeof applyBattleMapPan === 'function') applyBattleMapPan();
   drawBattle();
-  drawMinimap();
+  if (st.frame % 3 === 0) drawMinimap();
   battleLoopId = requestAnimationFrame(battleLoop);
 }
 
@@ -1341,6 +1359,7 @@ function finishBattle(isWin, customDesc = null) {
   stopBgm();
   battleState.ended = true;
   cancelAnimationFrame(battleLoopId);
+  if (typeof resetBattlePanState === 'function') resetBattlePanState();
   setMapCursor('cursor-pan');
   document.getElementById('baseDangerVignette')?.classList.remove('active');
 
@@ -1421,6 +1440,8 @@ function closeResultAndReturn(delayRoomRemove = false) {
   stopBgm();
   clearPromotionEffects();
   cancelAnimationFrame(battleLoopId);
+  if (buildingScanTimer) { clearTimeout(buildingScanTimer); buildingScanTimer = null; }
+  if (typeof resetBattlePanState === 'function') resetBattlePanState();
   if (typeof stopMultiplayerBattleSync === 'function') stopMultiplayerBattleSync(delayRoomRemove);
 
   mode = 'lobby';

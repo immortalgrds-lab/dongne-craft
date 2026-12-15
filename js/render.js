@@ -1,24 +1,28 @@
 // =========================================================
-// 와이드 뷰포트 캔버스, 3D 방어 타워(M60 대형 탄두 연사)·사령부·유닛(보병 1.0배 / 탱크 1.5배 / 전투기 1.8배) + 연발 총알·포탄·미사일, 미니맵
+// 와이드 뷰포트 캔버스 (안개 4배 가속 + 미니맵 캐싱 + 탱크 1.5배·전투기 1.8배 + M60 탄두·포탄·미사일)
 // =========================================================
 
 const viewportEl = document.getElementById('gameViewport');
 const canvas = document.getElementById('battleCanvas');
 const ctx = canvas.getContext('2d');
 
+const FOG_SCALE = 0.5;
 const fogCanvas = document.createElement('canvas');
 const fogCtx = fogCanvas.getContext('2d');
 
 const minimapCanvas = document.getElementById('minimapCanvas');
 const minimapCtx = minimapCanvas.getContext('2d');
+const minimapRoadCanvas = document.createElement('canvas');
+const minimapRoadCtx = minimapRoadCanvas.getContext('2d');
+let cachedMinimapGraph = null;
 
 function resizeCanvas() {
   const w = viewportEl ? viewportEl.clientWidth : window.innerWidth;
   const h = viewportEl ? viewportEl.clientHeight : window.innerHeight;
   canvas.width = w;
   canvas.height = h;
-  fogCanvas.width = w;
-  fogCanvas.height = h;
+  fogCanvas.width = Math.max(1, Math.round(w * FOG_SCALE));
+  fogCanvas.height = Math.max(1, Math.round(h * FOG_SCALE));
   if (typeof map !== 'undefined' && map) map.resize();
 }
 window.addEventListener('resize', resizeCanvas);
@@ -60,6 +64,8 @@ function drawMuzzleFlash(x, y, size, isPlasma = false) {
 }
 
 function drawFogOfWar(st, squashY) {
+  fogCtx.save();
+  fogCtx.setTransform(1, 0, 0, 1, 0, 0);
   fogCtx.clearRect(0, 0, fogCanvas.width, fogCanvas.height);
 
   fogCtx.globalCompositeOperation = 'source-over';
@@ -67,6 +73,7 @@ function drawFogOfWar(st, squashY) {
   fogCtx.fillRect(0, 0, fogCanvas.width, fogCanvas.height);
 
   fogCtx.globalCompositeOperation = 'destination-out';
+  fogCtx.scale(FOG_SCALE, FOG_SCALE);
 
   const punchVision = (lat, lng, radiusDeg) => {
     const c = project(lat, lng);
@@ -99,29 +106,38 @@ function drawFogOfWar(st, squashY) {
     }
   });
 
-  fogCtx.globalCompositeOperation = 'source-over';
-  ctx.drawImage(fogCanvas, 0, 0);
+  fogCtx.restore();
+  ctx.drawImage(fogCanvas, 0, 0, canvas.width, canvas.height);
 }
 
 function drawMinimap() {
-  if (!battleState || !battleState.visualBounds) return;
+  const wrap = document.getElementById('minimapWrap');
+  if (!battleState || !battleState.visualBounds || !wrap || wrap.classList.contains('hidden')) return;
   const st = battleState;
   const w = minimapCanvas.width;
   const h = minimapCanvas.height;
 
-  minimapCtx.fillStyle = '#09111f';
-  minimapCtx.fillRect(0, 0, w, h);
+  // 정적 도로망 배경은 전투당 1회만 오프스크린에 캐싱
+  if (cachedMinimapGraph !== st.roadGraph || minimapRoadCanvas.width !== w || minimapRoadCanvas.height !== h) {
+    cachedMinimapGraph = st.roadGraph;
+    minimapRoadCanvas.width = w;
+    minimapRoadCanvas.height = h;
+    minimapRoadCtx.fillStyle = '#09111f';
+    minimapRoadCtx.fillRect(0, 0, w, h);
 
-  minimapCtx.strokeStyle = '#1e293b';
-  minimapCtx.lineWidth = 1.1;
-  minimapCtx.beginPath();
-  for (const edge of st.roadGraph.edges) {
-    const a = latLngToMinimap(st.roadGraph.nodes[edge.u].lat, st.roadGraph.nodes[edge.u].lng);
-    const b = latLngToMinimap(st.roadGraph.nodes[edge.v].lat, st.roadGraph.nodes[edge.v].lng);
-    minimapCtx.moveTo(a.x, a.y);
-    minimapCtx.lineTo(b.x, b.y);
+    minimapRoadCtx.strokeStyle = '#1e293b';
+    minimapRoadCtx.lineWidth = 1.1;
+    minimapRoadCtx.beginPath();
+    for (const edge of st.roadGraph.edges) {
+      const a = latLngToMinimap(st.roadGraph.nodes[edge.u].lat, st.roadGraph.nodes[edge.u].lng);
+      const b = latLngToMinimap(st.roadGraph.nodes[edge.v].lat, st.roadGraph.nodes[edge.v].lng);
+      minimapRoadCtx.moveTo(a.x, a.y);
+      minimapRoadCtx.lineTo(b.x, b.y);
+    }
+    minimapRoadCtx.stroke();
   }
-  minimapCtx.stroke();
+
+  minimapCtx.drawImage(minimapRoadCanvas, 0, 0);
 
   const vb = st.visualBounds;
   const degSpan = Math.max(0.0001, vb[1][1] - vb[0][1]);
@@ -1360,7 +1376,6 @@ function drawBattle() {
       const scaleClamped = Math.min(1.6, Math.max(0.75, s));
 
       if (l.kind === 'marine') {
-        // 보병 기관총 연발 총알 (노란/흰 예광탄)
         const tTail = Math.max(0, t - 0.24);
         const bx1 = sx + (ex - sx) * tTail;
         const by1 = sy + (ey - sy) * tTail;
@@ -1381,7 +1396,6 @@ function drawBattle() {
         ctx.fill();
 
       } else if (l.kind === 'turret') {
-        // 포탑 M60 대형 기관총 연사 (쌍열 큰 기관총알 + 굵은 예광 궤적)
         const isPlayerShot = (l.team === 'player' || l.color === '#facc15' || l.color === '#34d399');
         const isHeavy = !!l.isHeavy;
 
@@ -1402,7 +1416,6 @@ function drawBattle() {
         const by2 = msy + (mey - msy) * t;
         const ang = Math.atan2(mey - msy, mex - msx);
 
-        // 굵은 외곽 예광 궤적
         ctx.beginPath();
         ctx.moveTo(bx1, by1);
         ctx.lineTo(bx2, by2);
@@ -1413,7 +1426,6 @@ function drawBattle() {
         ctx.lineCap = 'round';
         ctx.stroke();
 
-        // 밝은 중심 코어 궤적
         ctx.beginPath();
         ctx.moveTo(bx1, by1);
         ctx.lineTo(bx2, by2);
@@ -1422,7 +1434,6 @@ function drawBattle() {
         ctx.lineCap = 'round';
         ctx.stroke();
 
-        // 큰 기관총 탄두
         ctx.save();
         ctx.translate(bx2, by2);
         ctx.rotate(ang);
@@ -1441,13 +1452,11 @@ function drawBattle() {
         ctx.stroke();
         ctx.restore();
 
-        // 착탄 순간 섬광 (마지막 "꽝!" 탄환은 더 큰 섬광)
         if (l.life <= 2) {
           drawMuzzleFlash(mex, mey, (isHeavy ? 13 : 6.5) * scaleClamped, isPlayerShot && playerAtkLv >= 3);
         }
 
       } else if (l.kind === 'tank') {
-        // 탱크 포탄 (포물선 + 불꽃 꼬리 + 착탄 섬광)
         const arc = Math.sin(t * Math.PI) * 14 * scaleClamped;
         const tTail = Math.max(0, t - 0.22);
         const arcTail = Math.sin(tTail * Math.PI) * 14 * scaleClamped;
@@ -1478,7 +1487,6 @@ function drawBattle() {
         }
 
       } else if (l.kind === 'fighter') {
-        // 전투기 미사일 (하얀 연기 궤적 + 미사일 탄체 + 추진 불꽃)
         const tSmoke = Math.max(0, t - 0.42);
         const mx0 = sx + (ex - sx) * tSmoke;
         const my0 = sy + (ey - sy) * tSmoke;
