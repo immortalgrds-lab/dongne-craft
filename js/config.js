@@ -312,6 +312,77 @@ function playSfx(type) {
       playFilteredNoise(0, 0.06, 500, 220, 0.08, 'lowpass', 1.0);
       return;
     }
+    if (type === 'promotion') {
+      // 군악대 진급 팡파레 (빠-밤-빠-바밤!)
+      const playHorn = (startOff, dur, freq, vol) => {
+        if (!audioCtx) return;
+        const t = audioCtx.currentTime + startOff;
+        const osc1 = audioCtx.createOscillator();
+        const osc2 = audioCtx.createOscillator();
+        const filter = audioCtx.createBiquadFilter();
+        const gain = audioCtx.createGain();
+
+        osc1.type = 'sawtooth';
+        osc2.type = 'triangle';
+        osc1.frequency.setValueAtTime(freq, t);
+        osc2.frequency.setValueAtTime(freq * 1.003, t);
+
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(2400, t);
+        filter.frequency.exponentialRampToValueAtTime(950, t + dur);
+
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.linearRampToValueAtTime(vol, t + 0.02);
+        gain.gain.setValueAtTime(vol * 0.85, t + dur * 0.72);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+
+        osc1.connect(filter);
+        osc2.connect(filter);
+        filter.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        osc1.start(t); osc2.start(t);
+        osc1.stop(t + dur + 0.03); osc2.stop(t + dur + 0.03);
+      };
+
+      // 작은북 롤
+      [0, 0.06, 0.12, 0.18].forEach(off => {
+        playFilteredNoise(off, 0.045, 2200, 900, 0.09, 'bandpass', 2.0);
+      });
+      // 4단계 팡파레 (G4 -> C5 -> E5 -> C6 웅장한 화음)
+      playHorn(0.00, 0.14, 392.00, 0.11);
+      playHorn(0.15, 0.14, 523.25, 0.13);
+      playHorn(0.30, 0.14, 659.25, 0.14);
+      playHorn(0.47, 0.78, 523.25, 0.11);
+      playHorn(0.47, 0.78, 659.25, 0.10);
+      playHorn(0.47, 0.78, 783.99, 0.11);
+      playHorn(0.47, 0.82, 1046.50, 0.13);
+      playPunch(0.47, 0.45, 135, 52, 0.28, 'sine');
+      playFilteredNoise(0.47, 0.55, 4200, 1600, 0.11, 'bandpass', 0.9);
+      return;
+    }
+    if (type === 'star_stamp') {
+      // 별 계급장 "쾅!" 낙인음 (타격 + 금속 반짝임)
+      playPunch(0, 0.15, 155, 42, 0.28, 'triangle');
+      playFilteredNoise(0, 0.07, 1900, 600, 0.12, 'bandpass', 1.8);
+      if (audioCtx) {
+        const t = audioCtx.currentTime + 0.015;
+        [1174.66, 1760.0].forEach((freq, idx) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, t);
+          gain.gain.setValueAtTime(0.001, t);
+          gain.gain.linearRampToValueAtTime(idx === 0 ? 0.15 : 0.10, t + 0.01);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(t);
+          osc.stop(t + 0.35);
+        });
+      }
+      return;
+    }
     if (type === 'win') {
       [0, 0.15, 0.30].forEach((off, i) => {
         playPunch(off, 0.25, 110 + i * 25, 65, 0.18, 'triangle');

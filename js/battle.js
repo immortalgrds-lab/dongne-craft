@@ -1,5 +1,5 @@
 // =========================================================
-// RTS 전투 루프 (포탑 M60 연사 + HUD 피격 경고 + 공습 게이지 + 연발/포탄/미사일 + 진급 연출 + 정지 분리)
+// RTS 전투 루프 (진급 연출 풀패키지 + 포탑 M60 연사 + HUD 피격 경고 + 공습 게이지 + 연발/포탄/미사일 + 정지 분리)
 // =========================================================
 
 function getLandmarkName(region) {
@@ -1099,10 +1099,177 @@ function battleLoop() {
   battleLoopId = requestAnimationFrame(battleLoop);
 }
 
+// =========================================================
+// 진급 연출 풀패키지 (3D 카드 뒤집기 · 황금 후광 · 별 낙인 · 컨페티 · 팡파레 · 로비 배지 여운)
+// =========================================================
+
+let promoTimers = [];
+let pendingPromotionGlow = false;
+
+function triggerPromoVibrate(pattern) {
+  try {
+    if (navigator && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(pattern);
+    }
+  } catch (e) {}
+}
+
+function setPromoFaceImage(imgEl, fallbackEl, src, fallbackText) {
+  if (!imgEl || !fallbackEl) return;
+  fallbackEl.textContent = fallbackText;
+  imgEl.classList.add('hidden');
+  fallbackEl.classList.remove('hidden');
+  imgEl.onload = () => {
+    imgEl.classList.remove('hidden');
+    fallbackEl.classList.add('hidden');
+  };
+  imgEl.onerror = () => {
+    imgEl.classList.add('hidden');
+    fallbackEl.classList.remove('hidden');
+  };
+  imgEl.src = src;
+  if (imgEl.complete && imgEl.naturalWidth > 0) {
+    imgEl.classList.remove('hidden');
+    fallbackEl.classList.add('hidden');
+  }
+}
+
+function clearPromotionEffects() {
+  promoTimers.forEach(id => clearTimeout(id));
+  promoTimers = [];
+
+  const confettiLayer = document.getElementById('promoConfettiLayer');
+  if (confettiLayer) confettiLayer.innerHTML = '';
+
+  document.getElementById('promoCardInner')?.classList.remove('flipped');
+  document.getElementById('promoHalo')?.classList.remove('active');
+  document.getElementById('promoFlash')?.classList.remove('burst');
+  document.getElementById('resultBox')?.classList.remove('promo-shake');
+}
+
+function spawnPromoConfetti() {
+  const layer = document.getElementById('promoConfettiLayer');
+  if (!layer) return;
+  layer.innerHTML = '';
+  const colors = ['#facc15', '#fef08a', '#38bdf8', '#34d399', '#f97316', '#ffffff'];
+
+  for (let i = 0; i < 44; i++) {
+    const piece = document.createElement('div');
+    piece.className = 'promo-confetti-piece';
+    const w = 6 + Math.random() * 6;
+    const h = 8 + Math.random() * 8;
+    piece.style.width = `${w}px`;
+    piece.style.height = `${h}px`;
+    piece.style.left = `${Math.random() * 100}%`;
+    piece.style.backgroundColor = colors[i % colors.length];
+    piece.style.setProperty('--dur', `${2.1 + Math.random() * 1.5}s`);
+    piece.style.setProperty('--delay', `${Math.random() * 0.65}s`);
+    piece.style.setProperty('--drift', `${(Math.random() - 0.5) * 140}px`);
+    layer.appendChild(piece);
+  }
+}
+
+function playPromotionSequence(prevRank, newRank) {
+  clearPromotionEffects();
+
+  document.getElementById('promoRankFlow').textContent = `${prevRank.title} ➔ ${newRank.stars} ${newRank.title}`;
+  document.getElementById('promoNewRankBadge').textContent = `${newRank.stars} ${newRank.title}`;
+
+  // 카드 앞면(이전 계급) / 뒷면(새 계급) 이미지 세팅
+  setPromoFaceImage(
+    document.getElementById('promoPrevImg'),
+    document.getElementById('promoPrevFallback'),
+    `images/rank_${prevRank.tier}.png`,
+    prevRank.stars
+  );
+  setPromoFaceImage(
+    document.getElementById('promoPortraitImg'),
+    document.getElementById('promoPortraitFallback'),
+    `images/rank_${newRank.tier}.png`,
+    newRank.stars
+  );
+
+  // 별 계급장 슬롯 생성
+  const starWrap = document.getElementById('promoStarsStamp');
+  const starCount = Math.max(1, Math.min(4, newRank.tier));
+  if (starWrap) {
+    starWrap.innerHTML = '';
+    for (let i = 0; i < starCount; i++) {
+      const span = document.createElement('span');
+      span.className = 'promo-star-unit';
+      span.textContent = '★';
+      starWrap.appendChild(span);
+    }
+  }
+
+  // 1단계: 팡파레 + 폭죽 + 진동
+  playSfx('promotion');
+  spawnPromoConfetti();
+  triggerPromoVibrate([40, 40, 80]);
+
+  // 2단계(0.55초): 3D 카드 뒤집기 변신 + 황금 섬광 + 회전 후광
+  promoTimers.push(setTimeout(() => {
+    const card = document.getElementById('promoCardInner');
+    const halo = document.getElementById('promoHalo');
+    const flash = document.getElementById('promoFlash');
+    card?.classList.add('flipped');
+    halo?.classList.add('active');
+    if (flash) {
+      flash.classList.remove('burst');
+      void flash.offsetWidth;
+      flash.classList.add('burst');
+    }
+    triggerPromoVibrate(55);
+  }, 550));
+
+  // 3단계(1.05초~): 별 계급장 하나씩 "쾅! 쾅!" 낙인 + 팝업 흔들림
+  const stars = starWrap ? starWrap.querySelectorAll('.promo-star-unit') : [];
+  stars.forEach((starEl, idx) => {
+    promoTimers.push(setTimeout(() => {
+      starEl.classList.add('stamped');
+      playSfx('star_stamp');
+      triggerPromoVibrate(35);
+
+      const box = document.getElementById('resultBox');
+      if (box) {
+        box.classList.remove('promo-shake');
+        void box.offsetWidth;
+        box.classList.add('promo-shake');
+      }
+    }, 1050 + idx * 240));
+  });
+}
+
+// 개발/테스트용 진급 연출 미리보기 (콘솔에서 previewPromotion(0, 1) 또는 previewPromotion(3, 4) 실행)
+function previewPromotion(fromTier = 0, toTier = 1) {
+  const tierCounts = [0, 1, 3, 6, 10];
+  const prevRank = (typeof getRankInfo === 'function')
+    ? getRankInfo(tierCounts[Math.max(0, Math.min(4, fromTier))])
+    : { tier: 0, stars: '🎖️', title: '예비 지휘관' };
+  const newRank = (typeof getRankInfo === 'function')
+    ? getRankInfo(tierCounts[Math.max(1, Math.min(4, toTier))])
+    : { tier: 1, stars: '★', title: '지역 여단장' };
+
+  const modal = document.getElementById('resultModal');
+  const resultBox = document.getElementById('resultBox');
+  const title = document.getElementById('resultTitle');
+  const desc = document.getElementById('resultDesc');
+  const promoBanner = document.getElementById('promotionBanner');
+
+  title.textContent = '🎖️ 정복 성공 & 진급!';
+  title.style.color = '#facc15';
+  desc.innerHTML = `진급 연출 미리보기입니다.<br><span style="color:#facc15;font-weight:bold;">새 계급: ${newRank.stars} ${newRank.title}</span>`;
+  promoBanner?.classList.remove('hidden');
+  resultBox?.classList.add('is-promoted');
+  modal?.classList.remove('hidden');
+
+  pendingPromotionGlow = true;
+  playPromotionSequence(prevRank, newRank);
+}
+
 function finishBattle(isWin, customDesc = null) {
   if (!battleState || battleState.ended) return;
   stopBgm();
-  playSfx(isWin ? 'win' : 'lose');
   battleState.ended = true;
   cancelAnimationFrame(battleLoopId);
   setMapCursor('cursor-pan');
@@ -1118,6 +1285,7 @@ function finishBattle(isWin, customDesc = null) {
   const prevRank = (typeof getRankInfo === 'function') ? getRankInfo(prevCount) : { tier: 0, stars: '🎖️', title: '예비 지휘관' };
 
   let isPromoted = false;
+  clearPromotionEffects();
 
   if (isWin) {
     currentRegion.status = 'mine';
@@ -1131,30 +1299,11 @@ function finishBattle(isWin, customDesc = null) {
     if (isPromoted && promoBanner) {
       title.textContent = '🎖️ 정복 성공 & 진급!';
       title.style.color = '#facc15';
-
-      document.getElementById('promoRankFlow').textContent = `${prevRank.title} ➔ ${newRank.stars} ${newRank.title}`;
-      document.getElementById('promoNewRankBadge').textContent = `${newRank.stars} ${newRank.title}`;
-
-      const img = document.getElementById('promoPortraitImg');
-      const fallback = document.getElementById('promoPortraitFallback');
-      if (img && fallback) {
-        fallback.textContent = newRank.stars;
-        img.classList.add('hidden');
-        fallback.classList.remove('hidden');
-        img.onload = () => {
-          img.classList.remove('hidden');
-          fallback.classList.add('hidden');
-        };
-        img.onerror = () => {
-          img.classList.add('hidden');
-          fallback.classList.remove('hidden');
-        };
-        img.src = `images/rank_${newRank.tier}.png`;
-      }
-
       promoBanner.classList.remove('hidden');
-      setTimeout(() => playSfx('spawn'), 350);
+      pendingPromotionGlow = true;
+      playPromotionSequence(prevRank, newRank);
     } else {
+      playSfx('win');
       title.textContent = '🏆 정복 성공!';
       title.style.color = '#38bdf8';
       if (promoBanner) promoBanner.classList.add('hidden');
@@ -1164,6 +1313,7 @@ function finishBattle(isWin, customDesc = null) {
       ? `${customDesc}<br><span style="color:#facc15;font-weight:bold;">누적 보너스: 시작 ⚡+${bonus.energy} · 체력 +${bonus.hpPct}%</span>`
       : `<b>${currentRegion.name}</b>의 적 본진을 파괴했습니다!<br>영토가 전국 서버에 저장되었습니다.<br><span style="color:#facc15;font-weight:bold;">누적 보너스: 시작 ⚡+${bonus.energy} · 체력 +${bonus.hpPct}%</span>`;
   } else {
+    playSfx('lose');
     title.textContent = '💥 패배했습니다';
     title.style.color = '#f87171';
     if (promoBanner) promoBanner.classList.add('hidden');
@@ -1200,6 +1350,7 @@ function confirmExitBattle() {
 
 function closeResultAndReturn(delayRoomRemove = false) {
   stopBgm();
+  clearPromotionEffects();
   cancelAnimationFrame(battleLoopId);
   if (typeof stopMultiplayerBattleSync === 'function') stopMultiplayerBattleSync(delayRoomRemove);
 
@@ -1251,6 +1402,19 @@ function closeResultAndReturn(delayRoomRemove = false) {
 
   updateProfileUI();
   renderLobbyRegions();
+
+  // 4단계: 로비 복귀 후 상단 계급 배지 3초간 황금빛 반짝임
+  if (pendingPromotionGlow) {
+    pendingPromotionGlow = false;
+    const rankEl = document.getElementById('rankBadge');
+    if (rankEl) {
+      rankEl.classList.remove('rank-just-promoted');
+      void rankEl.offsetWidth;
+      rankEl.classList.add('rank-just-promoted');
+      playSfx('star_stamp');
+      setTimeout(() => rankEl.classList.remove('rank-just-promoted'), 3400);
+    }
+  }
 }
 
 // 초기 실행
