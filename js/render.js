@@ -1,5 +1,5 @@
 // =========================================================
-// 와이드 뷰포트 캔버스 (안개 4배 가속 + 미니맵 캐싱 + 탱크 1.5배·전투기 1.8배 + M60 탄두·포탄·미사일)
+// 와이드 뷰포트 캔버스 (적 포탑 공격 조준 표시 + 안개 4배 가속 + 미니맵 캐싱 + 탱크 1.5배·전투기 1.8배 + M60 탄두·포탄·미사일)
 // =========================================================
 
 const viewportEl = document.getElementById('gameViewport');
@@ -1336,6 +1336,9 @@ function drawBattle() {
   st.turrets.forEach(t => {
     if (t.team === 'enemy' && !isPointInVision(t.lat, t.lng)) return;
     const pt = project(t.lat, t.lng);
+    if (t.team === 'enemy' && targetedIds.has(t.id)) {
+      drawTargetReticle(pt, 14, st.frame, s, squashY);
+    }
     drawTurretShape(t, pt, st.frame, s, tilt, squashY);
   });
 

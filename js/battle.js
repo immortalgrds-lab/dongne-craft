@@ -1,5 +1,5 @@
 // =========================================================
-// RTS 전투 루프 (맵 이동 최적화·건물 스캔 디바운스 + 지상/공중 층별 겹침 방지 + 진급 풀패키지 + 포탑 M60 연사)
+// RTS 전투 루프 (적 포탑 집중 공격 지원 + 이동 중 전 유닛 겹침 허용·정지 유닛 밀림 방지 + 층별 분리 + 맵 이동 최적화)
 // =========================================================
 
 function getLandmarkName(region) {
@@ -248,6 +248,9 @@ function handleGuestCommandOnHost(cmd) {
     st.units.forEach(u => {
       if (u.team === 'player' && getDist(u.lat, u.lng, cmd.lat, cmd.lng) < 0.00060) u.hp -= 95;
     });
+    st.turrets.forEach(t => {
+      if (t.team === 'player' && getDist(t.lat, t.lng, cmd.lat, cmd.lng) < 0.00060) t.hp -= 95;
+    });
     if (getDist(st.pBase.lat, st.pBase.lng, cmd.lat, cmd.lng) < 0.00060) st.pBase.hp -= 95;
   } else if (cmd.type === 'UPGRADE') {
     const upg = st.enemyUpgrades;
@@ -287,7 +290,7 @@ function applyHostStateOnGuest(snap) {
       id: arr[0], team: arr[1] === 1 ? 'player' : 'enemy', kind, type: spec.type,
       lat: arr[3], lng: arr[4], hp: arr[5], maxHp: arr[6], angle: arr[7],
       moving: arr[8] === 1, fireFlash: arr[9] === 1 ? 5 : 0, radius: spec.radius,
-      path: [], attackTargetId: null
+      settledFrames: 0, path: [], attackTargetId: null
     };
   });
 
@@ -350,7 +353,7 @@ function scanAndMergeTallBuildings() {
   battleState.tallBuildings = mergeBuildingBoxes([...battleState.tallBuildings, ...newlyFound]);
 }
 
-// 맵 드래그 중에는 건물 스캔을 미루고, 완전히 멈춘 뒤 0.45초 후 1회만 실행 (버벅임 핵심 해결)
+// 맵 드래그 중에는 건물 스캔을 미루고, 완전히 멈춘 뒤 0.45초 후 1회만 실행
 function scheduleTallBuildingScan() {
   if (mode !== 'battle' || !battleState) return;
   if (buildingScanTimer) clearTimeout(buildingScanTimer);
@@ -613,7 +616,7 @@ function createUnit(team, kind, lat, lng, nodeId) {
     lng: lng + (Math.random() - 0.5) * 0.00010,
     nodeId, path: [], attackTargetId: null, lastChaseNodeId: null, forceMove: false,
     angle: team === 'player' ? -Math.PI / 4 : (3 * Math.PI) / 4,
-    moving: false, fireFlash: 0,
+    moving: false, settledFrames: 0, fireFlash: 0,
     hp: finalHp, maxHp: finalHp,
     dmg: s.dmg, range: s.range, speed: s.speed, radius: s.radius,
     cd: 0, maxCd: s.cd
@@ -683,18 +686,19 @@ function assignGroupRoadTarget(units, destLat, destLng) {
   }
 }
 
-// 보병·탱크(지상)끼리는 겹침 방지, 전투기(공중)는 전투기끼리만 겹침 방지 (지상 유닛과는 자유롭게 겹침)
+// 이동 중인 모든 유닛은 겹침 허용(기존 정지 유닛 밀림 방지),
+// 정지한 유닛끼리만 같은 층(지상↔지상, 공중↔공중) 분리 (전투기↔지상 겹침 허용)
 function separateOverlappingUnits(st) {
-  const aliveUnits = st.units.filter(u => u.hp > 0);
-  if (aliveUnits.length < 2) return;
+  const stoppedUnits = st.units.filter(u => u.hp > 0 && !u.moving);
+  if (stoppedUnits.length < 2) return;
 
   for (let pass = 0; pass < 3; pass++) {
-    for (let i = 0; i < aliveUnits.length; i++) {
-      const a = aliveUnits[i];
-      for (let j = i + 1; j < aliveUnits.length; j++) {
-        const b = aliveUnits[j];
+    for (let i = 0; i < stoppedUnits.length; i++) {
+      const a = stoppedUnits[i];
+      for (let j = i + 1; j < stoppedUnits.length; j++) {
+        const b = stoppedUnits[j];
 
-        // 공중(전투기)과 지상(보병·탱크)은 서로 겹침 허용
+        // 공중(전투기)과 지상(보병·탱크)은 정지 상태에서도 겹침 허용
         if (a.type !== b.type) continue;
 
         const minSep = getPairMinSep(a, b);
@@ -714,10 +718,14 @@ function separateOverlappingUnits(st) {
           }
 
           const overlap = minSep - dist;
-          const step = Math.min(overlap * 0.5, 0.000024);
+          const step = Math.min(overlap * 0.35, 0.000022);
+
+          // 이미 정지해 있던 유닛은 밀리지 않고, 방금 멈춘 유닛만 비켜서도록 가중치 부여
+          const aSettled = (a.settledFrames || 0) > 15;
+          const bSettled = (b.settledFrames || 0) > 15;
           let wA = 0.5, wB = 0.5;
-          if (!a.moving && b.moving) { wA = 0.3; wB = 0.7; }
-          else if (a.moving && !b.moving) { wA = 0.7; wB = 0.3; }
+          if (aSettled && !bSettled) { wA = 0; wB = 1; }
+          else if (!aSettled && bSettled) { wA = 1; wB = 0; }
 
           const pushLat = nx * step;
           const pushLng = (ny * step) / 0.82;
@@ -726,11 +734,11 @@ function separateOverlappingUnits(st) {
           b.lat -= pushLat * wB; b.lng -= pushLng * wB;
 
           if (st.tallBuildings && st.tallBuildings.length > 0) {
-            if (a.type === 'air') {
+            if (a.type === 'air' && wA > 0) {
               const sa = snapPointOutsideBuildings(a.lat, a.lng, st.tallBuildings);
               a.lat = sa.lat; a.lng = sa.lng;
             }
-            if (b.type === 'air') {
+            if (b.type === 'air' && wB > 0) {
               const sb = snapPointOutsideBuildings(b.lat, b.lng, st.tallBuildings);
               b.lat = sb.lat; b.lng = sb.lng;
             }
@@ -835,10 +843,12 @@ function updateBattleHUD() {
 }
 
 function resolveAttackTarget(st, targetId) {
-  if (targetId === 'enemyBase') return st.eBase.hp > 0 ? { obj: st.eBase, isBase: true } : null;
-  if (targetId === 'playerBase') return st.pBase.hp > 0 ? { obj: st.pBase, isBase: true } : null;
-  const found = st.units.find(x => x.id === targetId && x.hp > 0);
-  return found ? { obj: found, isBase: false } : null;
+  if (targetId === 'enemyBase') return st.eBase.hp > 0 ? { obj: st.eBase, isBase: true, isTurret: false } : null;
+  if (targetId === 'playerBase') return st.pBase.hp > 0 ? { obj: st.pBase, isBase: true, isTurret: false } : null;
+  const foundUnit = st.units.find(x => x.id === targetId && x.hp > 0);
+  if (foundUnit) return { obj: foundUnit, isBase: false, isTurret: false };
+  const foundTurret = st.turrets.find(t => t.id === targetId && t.hp > 0);
+  return foundTurret ? { obj: foundTurret, isBase: false, isTurret: true } : null;
 }
 
 function battleLoop() {
@@ -1007,7 +1017,8 @@ function battleLoop() {
         u.attackTargetId = null; u.lastChaseNodeId = null;
       } else {
         const d = getDist(u.lat, u.lng, resolved.obj.lat, resolved.obj.lng);
-        if (d <= u.range + (resolved.isBase ? 0.00022 : 0)) {
+        const extraRange = resolved.isBase ? 0.00022 : (resolved.isTurret ? 0.00008 : 0);
+        if (d <= u.range + extraRange) {
           target = resolved.obj;
         } else if (st.frame % 20 === 0 || u.path.length === 0) {
           setUnitRoadTarget(u, resolved.obj.lat, resolved.obj.lng);
@@ -1114,6 +1125,7 @@ function battleLoop() {
         }
         u.path.shift();
         if (u.path.length === 0) u.forceMove = false;
+        else u.moving = true; // 경유지 전환 중에도 계속 이동 상태 유지 (겹침 허용)
       } else {
         const dLat = wp.lat - u.lat, dLng = wp.lng - u.lng;
         u.lat += (dLat / dist) * u.speed;
@@ -1124,6 +1136,9 @@ function battleLoop() {
     } else {
       u.forceMove = false;
     }
+
+    if (u.moving) u.settledFrames = 0;
+    else u.settledFrames = Math.min(1000, (u.settledFrames || 0) + 1);
   });
 
   separateOverlappingUnits(st);
