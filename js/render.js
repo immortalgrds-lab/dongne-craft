@@ -1,5 +1,5 @@
 // =========================================================
-// 와이드 뷰포트 캔버스 (적 포탑 공격 조준 표시 + 안개 4배 가속 + 미니맵 캐싱 + 탱크 1.5배·전투기 1.8배 + M60 탄두·포탄·미사일)
+// 와이드 뷰포트 캔버스 (그룹 이동 단일 점선·도착 지점 표시 + 적 포탑 조준 + 안개 4배 가속 + 미니맵 캐싱 + 탱크 1.5배·전투기 1.8배)
 // =========================================================
 
 const viewportEl = document.getElementById('gameViewport');
@@ -1247,24 +1247,82 @@ function drawBattle() {
     ctx.fillText('🚩', p2.x, p2.y - 4);
   }
 
+  // 이동 경로 점선: 함께 이동 명령을 받은 유닛들은 부대 중심 → 클릭된 지점으로 단일 점선 표시
+  const moveOrderGroups = new Map();
   st.units.forEach(u => {
     if (u.team === 'player' && u.path.length > 0) {
-      ctx.beginPath();
+      const key = u.moveOrderId ? `order_${u.moveOrderId}` : `solo_${u.id}`;
+      let grp = moveOrderGroups.get(key);
+      if (!grp) {
+        grp = {
+          units: [],
+          dest: u.moveOrderDest || u.path[u.path.length - 1],
+          isSelected: false,
+          isChasing: false,
+          allAir: true
+        };
+        moveOrderGroups.set(key, grp);
+      }
+      grp.units.push(u);
+      if (st.selectedUnitIds.includes(u.id)) grp.isSelected = true;
+      if (u.attackTargetId !== null) grp.isChasing = true;
+      if (u.type !== 'air') grp.allAir = false;
+    }
+  });
+
+  moveOrderGroups.forEach(grp => {
+    const strokeColor = grp.isChasing
+      ? 'rgba(239, 68, 68, 0.92)'
+      : (grp.isSelected
+          ? 'rgba(250, 204, 21, 0.95)'
+          : (grp.allAir ? 'rgba(56, 189, 248, 0.6)' : 'rgba(22, 163, 74, 0.82)'));
+    const lineW = ((grp.isSelected || grp.isChasing) ? 3.2 : 2.3) * Math.min(1.6, Math.max(0.8, s));
+
+    const destPt = project(grp.dest.lat, grp.dest.lng);
+    ctx.beginPath();
+
+    if (grp.units.length === 1) {
+      const u = grp.units[0];
       const startPt = project(u.lat, u.lng);
       ctx.moveTo(startPt.x, startPt.y);
-      for (const wp of u.path) {
+      for (let i = 0; i < u.path.length; i++) {
+        const wp = (i === u.path.length - 1 && u.moveOrderDest) ? u.moveOrderDest : u.path[i];
         const p = project(wp.lat, wp.lng);
         ctx.lineTo(p.x, p.y);
       }
-      const isSel = st.selectedUnitIds.includes(u.id);
-      const isChasing = u.attackTargetId !== null;
-      ctx.strokeStyle = isChasing
-        ? 'rgba(239, 68, 68, 0.9)'
-        : (isSel ? 'rgba(250, 204, 21, 0.95)' : (u.type === 'air' ? 'rgba(56, 189, 248, 0.45)' : 'rgba(22, 163, 74, 0.75)'));
-      ctx.lineWidth = ((isSel || isChasing) ? 3 : 2.2) * Math.min(1.6, Math.max(0.8, s));
-      ctx.setLineDash([5, 6]);
+    } else {
+      let sumLat = 0, sumLng = 0;
+      for (const u of grp.units) {
+        sumLat += u.lat;
+        sumLng += u.lng;
+      }
+      const centerPt = project(sumLat / grp.units.length, sumLng / grp.units.length);
+      ctx.moveTo(centerPt.x, centerPt.y);
+      ctx.lineTo(destPt.x, destPt.y);
+    }
+
+    ctx.strokeStyle = strokeColor;
+    ctx.lineWidth = lineW;
+    ctx.setLineDash([6, 6]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // 클릭된 정확한 이동 도착 지점 표시
+    if (!grp.isChasing) {
+      const scaleClamped = Math.min(1.5, Math.max(0.85, s));
+      ctx.save();
+      ctx.translate(destPt.x, destPt.y);
+      ctx.scale(1, squashY);
+      ctx.beginPath();
+      ctx.arc(0, 0, 6.5 * scaleClamped, 0, Math.PI * 2);
+      ctx.strokeStyle = strokeColor;
+      ctx.lineWidth = 2.0;
       ctx.stroke();
-      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(0, 0, 2.5 * scaleClamped, 0, Math.PI * 2);
+      ctx.fillStyle = strokeColor;
+      ctx.fill();
+      ctx.restore();
     }
   });
 

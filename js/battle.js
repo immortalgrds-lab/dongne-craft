@@ -1,5 +1,5 @@
 // =========================================================
-// RTS 전투 루프 (적 포탑 집중 공격 지원 + 이동 중 전 유닛 겹침 허용·정지 유닛 밀림 방지 + 층별 분리 + 맵 이동 최적화)
+// RTS 전투 루프 (그룹 이동 단일 목적지 기록 + 적 포탑 집중 공격 + 이동 중 겹침 허용 + 층별 분리 + 맵 이동 최적화)
 // =========================================================
 
 function getLandmarkName(region) {
@@ -24,6 +24,7 @@ const STANDARD_AI = {
 const UPGRADE_COSTS = [120, 180, 250];
 const UPGRADE_TIMES = [300, 420, 540];
 const AIRSTRIKE_MAX_CD = 780;
+let nextMoveOrderId = 1;
 
 function upgradeBase(type, btnEl) {
   if (!battleState || battleState.ended) return;
@@ -290,7 +291,8 @@ function applyHostStateOnGuest(snap) {
       id: arr[0], team: arr[1] === 1 ? 'player' : 'enemy', kind, type: spec.type,
       lat: arr[3], lng: arr[4], hp: arr[5], maxHp: arr[6], angle: arr[7],
       moving: arr[8] === 1, fireFlash: arr[9] === 1 ? 5 : 0, radius: spec.radius,
-      settledFrames: 0, path: [], attackTargetId: null
+      settledFrames: 0, moveOrderId: null, moveOrderDest: null,
+      path: [], attackTargetId: null
     };
   });
 
@@ -451,6 +453,7 @@ function startBattle(region) {
   mode = 'battle';
   currentRegion = region;
   nextUnitId = 1;
+  nextMoveOrderId = 1;
 
   document.getElementById('lobbyUI').classList.add('hidden');
   document.getElementById('loadingModal').classList.remove('hidden');
@@ -615,6 +618,7 @@ function createUnit(team, kind, lat, lng, nodeId) {
     lat: lat + (Math.random() - 0.5) * 0.00008,
     lng: lng + (Math.random() - 0.5) * 0.00010,
     nodeId, path: [], attackTargetId: null, lastChaseNodeId: null, forceMove: false,
+    moveOrderId: null, moveOrderDest: null,
     angle: team === 'player' ? -Math.PI / 4 : (3 * Math.PI) / 4,
     moving: false, settledFrames: 0, fireFlash: 0,
     hp: finalHp, maxHp: finalHp,
@@ -673,6 +677,14 @@ function assignFormationTargets(groupUnits, destLat, destLng, spacingLat) {
 
 function assignGroupRoadTarget(units, destLat, destLng) {
   if (!Array.isArray(units) || units.length === 0) return;
+
+  // 함께 명령받은 유닛들은 같은 그룹 ID와 클릭된 정확한 목적지 좌표를 공유 (단일 점선 표시용)
+  const orderId = nextMoveOrderId++;
+  const sharedDest = { lat: destLat, lng: destLng };
+  units.forEach(u => {
+    u.moveOrderId = orderId;
+    u.moveOrderDest = sharedDest;
+  });
 
   // 지상(보병+탱크)과 공중(전투기)을 별도 대형으로 배치해 같은 층끼리만 간격 유지
   const groundUnits = units.filter(u => u.type !== 'air');
@@ -1022,6 +1034,10 @@ function battleLoop() {
           target = resolved.obj;
         } else if (st.frame % 20 === 0 || u.path.length === 0) {
           setUnitRoadTarget(u, resolved.obj.lat, resolved.obj.lng);
+          if (u.moveOrderDest) {
+            u.moveOrderDest.lat = resolved.obj.lat;
+            u.moveOrderDest.lng = resolved.obj.lng;
+          }
         }
       }
     }
@@ -1124,8 +1140,13 @@ function battleLoop() {
           if (wp.id !== undefined) u.nodeId = wp.id;
         }
         u.path.shift();
-        if (u.path.length === 0) u.forceMove = false;
-        else u.moving = true; // 경유지 전환 중에도 계속 이동 상태 유지 (겹침 허용)
+        if (u.path.length === 0) {
+          u.forceMove = false;
+          u.moveOrderId = null;
+          u.moveOrderDest = null;
+        } else {
+          u.moving = true; // 경유지 전환 중에도 계속 이동 상태 유지 (겹침 허용)
+        }
       } else {
         const dLat = wp.lat - u.lat, dLng = wp.lng - u.lng;
         u.lat += (dLat / dist) * u.speed;
@@ -1135,6 +1156,8 @@ function battleLoop() {
       }
     } else {
       u.forceMove = false;
+      u.moveOrderId = null;
+      u.moveOrderDest = null;
     }
 
     if (u.moving) u.settledFrames = 0;
