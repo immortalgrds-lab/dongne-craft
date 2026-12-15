@@ -1409,3 +1409,55 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
     padding: 6px 12px;
   }
 }
+
+/* ========== 전투 중 상단 계급 배지 ========== */
+.battle-rank-badge {
+  font-size: 12px;
+  padding: 3px 9px;
+  gap: 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: default;
+}
+.battle-rank-badge .rank-stars {
+  font-size: 11px;
+}
+
+@media (max-height: 520px) {
+  .battle-top { gap: 6px; padding: 5px 8px; font-size: 12px; }
+  .battle-stats { gap: 6px; }
+  .stat-energy { font-size: 13px; }
+  .unit-summary-btn { padding: 2px 7px; font-size: 12px; }
+  .unit-summary-btn b { font-size: 13px; }
+  .battle-rank-badge { font-size: 10px; padding: 2px 6px; gap: 3px; }
+  .battle-rank-badge .rank-stars { font-size: 10px; }
+  .loss-graph-wrap { max-width: 170px; min-width: 82px; }
+  .exit-btn { padding: 4px 8px; font-size: 12px; }
+}
+
+@media (max-width: 768px) and (orientation: portrait) {
+  .battle-top {
+    flex-wrap: wrap;
+    gap: 5px;
+    padding: 5px 8px;
+  }
+  .battle-stats {
+    flex: 1;
+    min-width: 0;
+    flex-wrap: wrap;
+    gap: 5px;
+    font-size: 12px;
+  }
+  .battle-rank-badge {
+    font-size: 10px;
+    padding: 2px 6px;
+  }
+  .battle-rank-badge .rank-stars {
+    font-size: 10px;
+  }
+  .loss-graph-wrap {
+    order: 3;
+    flex: 1 1 100%;
+    max-width: none;
+  }
+}
