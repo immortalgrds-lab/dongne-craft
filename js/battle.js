@@ -1,5 +1,5 @@
 // =========================================================
-// RTS 전투 루프 (진급 연출 풀패키지 + 포탑 M60 연사 + HUD 피격 경고 + 공습 게이지 + 연발/포탄/미사일 + 탱크 1.5배·전투기 1.8배 정지 분리)
+// RTS 전투 루프 (지상/공중 층별 겹침 방지 + 진급 연출 풀패키지 + 포탑 M60 연사 + HUD 피격 경고 + 공습 게이지)
 // =========================================================
 
 function getLandmarkName(region) {
@@ -606,6 +606,18 @@ function createUnit(team, kind, lat, lng, nodeId) {
   return u;
 }
 
+function getUnitSepScale(kind) {
+  if (kind === 'fighter') return 1.8;
+  if (kind === 'tank') return 1.5;
+  return 1.0;
+}
+
+function getPairMinSep(a, b) {
+  const aR = a.radius * getUnitSepScale(a.kind);
+  const bR = b.radius * getUnitSepScale(b.kind);
+  return (aR + bR) * 0.0000125;
+}
+
 // 목적지까지 직선 최단 거리 이동 (전투기는 고층 건물 회피 최단 항로)
 function setUnitRoadTarget(u, destLat, destLng) {
   if (u.type === 'air') {
@@ -615,27 +627,61 @@ function setUnitRoadTarget(u, destLat, destLng) {
   u.path = [{ lat: destLat, lng: destLng }];
 }
 
-function assignGroupRoadTarget(units, destLat, destLng) {
-  units.forEach((u) => {
-    setUnitRoadTarget(u, destLat, destLng);
+function assignFormationTargets(groupUnits, destLat, destLng, spacingLat) {
+  if (groupUnits.length === 1) {
+    setUnitRoadTarget(groupUnits[0], destLat, destLng);
+    return;
+  }
+
+  const slots = [{ dLat: 0, dLng: 0 }];
+  for (let ring = 1; slots.length < groupUnits.length; ring++) {
+    const count = ring * 6;
+    const r = ring * spacingLat;
+    for (let k = 0; k < count && slots.length < groupUnits.length; k++) {
+      const ang = (Math.PI * 2 * k) / count;
+      slots.push({
+        dLat: Math.sin(ang) * r,
+        dLng: (Math.cos(ang) * r) / 0.82
+      });
+    }
+  }
+
+  groupUnits.forEach((u, idx) => {
+    const slot = slots[idx] || { dLat: 0, dLng: 0 };
+    setUnitRoadTarget(u, destLat + slot.dLat, destLng + slot.dLng);
   });
 }
 
-// 이동 중에는 겹침 허용, 정지한 모든 유닛은 병종 크기(탱크 1.5배·전투기 1.8배)에 맞춰 자연스럽게 분리
+function assignGroupRoadTarget(units, destLat, destLng) {
+  if (!Array.isArray(units) || units.length === 0) return;
+
+  // 지상(보병+탱크)과 공중(전투기)을 별도 대형으로 배치해 같은 층끼리만 간격 유지
+  const groundUnits = units.filter(u => u.type !== 'air');
+  const airUnits = units.filter(u => u.type === 'air');
+
+  if (groundUnits.length > 0) {
+    assignFormationTargets(groundUnits, destLat, destLng, 0.00038);
+  }
+  if (airUnits.length > 0) {
+    assignFormationTargets(airUnits, destLat, destLng, 0.00054);
+  }
+}
+
+// 보병·탱크(지상)끼리는 겹침 방지, 전투기(공중)는 전투기끼리만 겹침 방지 (지상 유닛과는 자유롭게 겹침)
 function separateOverlappingUnits(st) {
-  const stoppedUnits = st.units.filter(u => u.hp > 0 && !u.moving);
-  if (stoppedUnits.length < 2) return;
+  const aliveUnits = st.units.filter(u => u.hp > 0);
+  if (aliveUnits.length < 2) return;
 
-  for (let pass = 0; pass < 2; pass++) {
-    for (let i = 0; i < stoppedUnits.length; i++) {
-      const a = stoppedUnits[i];
-      const aMult = (a.kind === 'fighter') ? 1.8 : (a.kind === 'tank' ? 1.5 : 1.0);
-      for (let j = i + 1; j < stoppedUnits.length; j++) {
-        const b = stoppedUnits[j];
-        const bMult = (b.kind === 'fighter') ? 1.8 : (b.kind === 'tank' ? 1.5 : 1.0);
+  for (let pass = 0; pass < 3; pass++) {
+    for (let i = 0; i < aliveUnits.length; i++) {
+      const a = aliveUnits[i];
+      for (let j = i + 1; j < aliveUnits.length; j++) {
+        const b = aliveUnits[j];
 
-        const minSep = (a.radius * aMult + b.radius * bMult) * 0.0000115;
+        // 공중(전투기)과 지상(보병·탱크)은 서로 겹침 허용
+        if (a.type !== b.type) continue;
 
+        const minSep = getPairMinSep(a, b);
         const dLat = a.lat - b.lat;
         const dLng = (a.lng - b.lng) * 0.82;
         const dist = Math.hypot(dLat, dLng);
@@ -652,12 +698,16 @@ function separateOverlappingUnits(st) {
           }
 
           const overlap = minSep - dist;
-          const step = Math.min(overlap * 0.16, 0.000016);
+          const step = Math.min(overlap * 0.5, 0.000024);
+          let wA = 0.5, wB = 0.5;
+          if (!a.moving && b.moving) { wA = 0.3; wB = 0.7; }
+          else if (a.moving && !b.moving) { wA = 0.7; wB = 0.3; }
+
           const pushLat = nx * step;
           const pushLng = (ny * step) / 0.82;
 
-          a.lat += pushLat; a.lng += pushLng;
-          b.lat -= pushLat; b.lng -= pushLng;
+          a.lat += pushLat * wA; a.lng += pushLng * wA;
+          b.lat -= pushLat * wB; b.lng -= pushLng * wB;
 
           if (st.tallBuildings && st.tallBuildings.length > 0) {
             if (a.type === 'air') {
@@ -1025,9 +1075,26 @@ function battleLoop() {
     } else if (u.path.length > 0) {
       const wp = u.path[0];
       const dist = getDist(u.lat, u.lng, wp.lat, wp.lng);
-      if (dist <= u.speed * 1.4) {
-        u.lat = wp.lat; u.lng = wp.lng;
-        if (wp.id !== undefined) u.nodeId = wp.id;
+
+      // 최종 목적지에 같은 층 아군이 이미 정지해 있으면 바로 옆에서 깔끔하게 정지
+      let blockedAtGoal = false;
+      if (u.path.length === 1 && u.attackTargetId === null && dist < 0.00045) {
+        for (const other of st.units) {
+          if (other.id === u.id || other.hp <= 0 || other.team !== u.team || other.type !== u.type || other.moving) continue;
+          const minSep = getPairMinSep(u, other);
+          if (getDist(other.lat, other.lng, wp.lat, wp.lng) < minSep * 0.85 &&
+              getDist(u.lat, u.lng, other.lat, other.lng) <= minSep * 1.12) {
+            blockedAtGoal = true;
+            break;
+          }
+        }
+      }
+
+      if (dist <= u.speed * 1.4 || blockedAtGoal) {
+        if (!blockedAtGoal) {
+          u.lat = wp.lat; u.lng = wp.lng;
+          if (wp.id !== undefined) u.nodeId = wp.id;
+        }
         u.path.shift();
         if (u.path.length === 0) u.forceMove = false;
       } else {
