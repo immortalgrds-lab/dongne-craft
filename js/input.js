@@ -1,5 +1,5 @@
 // =========================================================
-// PC 마우스 + 모바일 양손 동시 터치 조작 (사각 점선 내부만 선택 + 포탑 선택 불가 + '선택' 버튼 토글)
+// PC 마우스 + 모바일 양손 동시 터치 조작 (탱크 1.5배·전투기 1.8배 선택/타겟 판정 반영 + 포탑 선택 불가 + '선택' 버튼 토글)
 // =========================================================
 
 const mapEl = document.getElementById('map');
@@ -40,12 +40,18 @@ function isPvpGuest() {
   return typeof mpState !== 'undefined' && mpState.active && mpState.role === 'guest';
 }
 
-// 아군 유닛의 사각 점선 테두리 안쪽을 눌렀는지 정확히 판정 (50% 축소 크기 반영)
+function getUnitSizeMult(kind) {
+  if (kind === 'fighter') return 1.8;
+  if (kind === 'tank') return 1.5;
+  return 1.0;
+}
+
+// 아군 유닛의 사각 점선 테두리 안쪽을 눌렀는지 정확히 판정 (보병 1.0배 / 전차 1.5배 / 전투기 1.8배 반영)
 function isPointInUnitDashedBox(u, clickX, clickY) {
   const pt = project(u.lat, u.lng);
   const s = getZoomScale();
   const { squashY } = get3DParams();
-  const boxHalfX = (u.radius + 8) * s * 0.5;
+  const boxHalfX = (u.radius + 8) * s * 0.5 * getUnitSizeMult(u.kind);
   const boxHalfY = boxHalfX * squashY;
   return (
     Math.abs(clickX - pt.x) <= boxHalfX &&
@@ -195,7 +201,7 @@ function updateCursor(pt) {
     if (hasUnitsSelected) {
       for (const u of battleState.units) {
         if (u.team !== 'enemy' || !isPointInVision(u.lat, u.lng)) continue;
-        if (getUnitHitDist(u, lastMousePt.x, lastMousePt.y) <= enemyHitR) {
+        if (getUnitHitDist(u, lastMousePt.x, lastMousePt.y) <= enemyHitR * getUnitSizeMult(u.kind)) {
           hoveredUnitId = u.id;
           setMapCursor('cursor-attack');
           return;
@@ -362,7 +368,7 @@ function applyDragBoxSelection(box) {
   for (const u of battleState.units) {
     if (u.team !== 'player') continue;
     const pt = project(u.lat, u.lng);
-    const offY = getUnitVisualOffsetY(u, s, tilt) * 0.5;
+    const offY = getUnitVisualOffsetY(u, s, tilt) * 0.5 * getUnitSizeMult(u.kind);
     const inGround = (pt.x >= minX && pt.x <= maxX && pt.y >= minY && pt.y <= maxY);
     const inVisual = (pt.x >= minX && pt.x <= maxX && (pt.y + offY) >= minY && (pt.y + offY) <= maxY);
     if (inGround || inVisual) selected.push(u.id);
@@ -679,11 +685,12 @@ function handleBattleRightClick(clickPt) {
   if (selectedUnits.length === 0) return;
 
   let hitEnemy = null;
-  let minEnemyPx = enemyHitR;
+  let minEnemyPx = Infinity;
   for (const u of battleState.units) {
     if (u.team !== 'enemy' || !isPointInVision(u.lat, u.lng)) continue;
+    const hitR = enemyHitR * getUnitSizeMult(u.kind);
     const pxDist = getUnitHitDist(u, clickPt.x, clickPt.y);
-    if (pxDist <= minEnemyPx) { minEnemyPx = pxDist; hitEnemy = u; }
+    if (pxDist <= hitR && pxDist < minEnemyPx) { minEnemyPx = pxDist; hitEnemy = u; }
   }
 
   const hitEnemyBase = !hitEnemy && battleState.eBase.discovered &&

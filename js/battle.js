@@ -1,5 +1,5 @@
 // =========================================================
-// RTS 전투 루프 (진급 연출 풀패키지 + 포탑 M60 연사 + HUD 피격 경고 + 공습 게이지 + 연발/포탄/미사일 + 정지 분리)
+// RTS 전투 루프 (진급 연출 풀패키지 + 포탑 M60 연사 + HUD 피격 경고 + 공습 게이지 + 연발/포탄/미사일 + 탱크 1.5배·전투기 1.8배 정지 분리)
 // =========================================================
 
 function getLandmarkName(region) {
@@ -621,7 +621,7 @@ function assignGroupRoadTarget(units, destLat, destLng) {
   });
 }
 
-// 이동 중에는 겹침 허용, 정지한 모든 유닛은 병종 구분 없이 자연스럽게 벌어져 겹치지 않게 함
+// 이동 중에는 겹침 허용, 정지한 모든 유닛은 병종 크기(탱크 1.5배·전투기 1.8배)에 맞춰 자연스럽게 분리
 function separateOverlappingUnits(st) {
   const stoppedUnits = st.units.filter(u => u.hp > 0 && !u.moving);
   if (stoppedUnits.length < 2) return;
@@ -629,10 +629,12 @@ function separateOverlappingUnits(st) {
   for (let pass = 0; pass < 2; pass++) {
     for (let i = 0; i < stoppedUnits.length; i++) {
       const a = stoppedUnits[i];
+      const aMult = (a.kind === 'fighter') ? 1.8 : (a.kind === 'tank' ? 1.5 : 1.0);
       for (let j = i + 1; j < stoppedUnits.length; j++) {
         const b = stoppedUnits[j];
+        const bMult = (b.kind === 'fighter') ? 1.8 : (b.kind === 'tank' ? 1.5 : 1.0);
 
-        const minSep = (a.radius + b.radius) * 0.0000115;
+        const minSep = (a.radius * aMult + b.radius * bMult) * 0.0000115;
 
         const dLat = a.lat - b.lat;
         const dLng = (a.lng - b.lng) * 0.82;

@@ -1,5 +1,5 @@
 // =========================================================
-// 와이드 뷰포트 캔버스, 3D 방어 타워(M60 대형 탄두 연사)·사령부·유닛(50% 크기) + 연발 총알·포탄·미사일, 미니맵
+// 와이드 뷰포트 캔버스, 3D 방어 타워(M60 대형 탄두 연사)·사령부·유닛(보병 1.0배 / 탱크 1.5배 / 전투기 1.8배) + 연발 총알·포탄·미사일, 미니맵
 // =========================================================
 
 const viewportEl = document.getElementById('gameViewport');
@@ -588,7 +588,7 @@ function drawBaseShape(b, pt, frame, isSelected, scale, tilt, squashY) {
   ctx.restore();
 }
 
-// 유닛 렌더링 (기존 대비 50% 크기로 축소)
+// 유닛 렌더링 (보병 기본 크기 유지 / 탱크 1.5배 / 전투기 1.8배)
 function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY) {
   const isPlayer = (u.team === 'player');
   const atkLv = (isPlayer && battleState && battleState.upgrades) ? battleState.upgrades.atk : 0;
@@ -598,7 +598,8 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
   const teamAccent = isPlayer ? (atkLv >= 3 ? '#facc15' : '#38bdf8') : '#ef4444';
   const teamDark   = isPlayer ? '#0369a1' : '#991b1b';
 
-  const unitScale = scale * 0.5;
+  const kindScale = (u.kind === 'fighter') ? 1.8 : (u.kind === 'tank' ? 1.5 : 1.0);
+  const unitScale = scale * 0.5 * kindScale;
 
   ctx.save();
   ctx.translate(pt.x, pt.y);
@@ -1331,7 +1332,8 @@ function drawBattle() {
     if (u.team === 'enemy' && !isPointInVision(u.lat, u.lng)) return;
     const pt = project(u.lat, u.lng);
     if (u.team === 'enemy' && targetedIds.has(u.id)) {
-      drawTargetReticle(pt, u.radius * 0.55, st.frame, s, squashY);
+      const kScale = (u.kind === 'fighter') ? 1.8 : (u.kind === 'tank' ? 1.5 : 1.0);
+      drawTargetReticle(pt, u.radius * 0.55 * kScale, st.frame, s, squashY);
     }
     const isSel = (u.team === 'player' && st.selectedUnitIds.includes(u.id));
     const isHov = (u.id === hoveredUnitId);
@@ -1348,8 +1350,8 @@ function drawBattle() {
       const p1 = project(l.lat1, l.lng1);
       const p2 = project(l.lat2, l.lng2);
       const yOff = l.kind === 'fighter'
-        ? (-23 * tilt * s)
-        : (l.kind === 'turret' ? (-33 * tilt * s) : (l.kind === 'tank' ? (-5 * tilt * s) : (-6 * tilt * s)));
+        ? (-41.4 * tilt * s)
+        : (l.kind === 'turret' ? (-33 * tilt * s) : (l.kind === 'tank' ? (-7.5 * tilt * s) : (-6 * tilt * s)));
 
       const sx = p1.x, sy = p1.y + yOff;
       const ex = p2.x, ey = p2.y - 4 * tilt * s;
