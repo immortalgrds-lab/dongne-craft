@@ -1,5 +1,5 @@
 // =========================================================
-// 벡터맵 초기화, 가로 와이드 한국 전체 자동 맞춤, 광역->세부 지역 2단계 로비 UI + 사령관 브리핑
+// 벡터맵 초기화, 광역단체 자동 밀착 확대 + 동네 이름표 겹침 방지, 2단계 로비 UI + 사령관 브리핑
 // =========================================================
 
 const KOREA_BOUNDS = [
@@ -131,9 +131,146 @@ function fitKoreaMap(animate = true) {
   });
 }
 
+// 광역단체 내 실제 세부 동네 좌표 기준으로 딱 맞게 확대 범위 계산
+function getProvinceTightBounds(prov) {
+  if (!prov || !Array.isArray(prov.subRegions) || prov.subRegions.length === 0) {
+    return prov ? prov.bounds : KOREA_FIT_BOUNDS;
+  }
+
+  const visible = prov.subRegions.filter(r => !filterActive || r.status !== 'offline');
+  const list = visible.length > 0 ? visible : prov.subRegions;
+
+  let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
+  list.forEach(r => {
+    if (r.lat < minLat) minLat = r.lat;
+    if (r.lat > maxLat) maxLat = r.lat;
+    if (r.lng < minLng) minLng = r.lng;
+    if (r.lng > maxLng) maxLng = r.lng;
+  });
+
+  const dLat = maxLat - minLat;
+  const dLng = maxLng - minLng;
+  const padLat = Math.max(0.008, dLat * 0.08);
+  const padLng = Math.max(0.012, dLng * 0.08);
+
+  return [
+    [minLng - padLng, minLat - padLat],
+    [maxLng + padLng, maxLat + padLat]
+  ];
+}
+
+// 화면 크기·방향에 맞춰 광역단체를 최대한 크게 확대 표시
+function fitProvinceMap(prov, animate = true) {
+  if (!prov) return;
+  const bounds = getProvinceTightBounds(prov);
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const isPortraitMobile = (w <= 768 && h > w);
+  const isShortLandscape = (h <= 520);
+
+  const padding = isPortraitMobile
+    ? { top: 112, bottom: 64, left: 26, right: 26 }
+    : (isShortLandscape
+        ? { top: 56, bottom: 36, left: 34, right: 34 }
+        : { top: 68, bottom: 44, left: 46, right: 46 });
+
+  map.fitBounds(bounds, {
+    padding,
+    maxZoom: 13.8,
+    duration: animate ? 520 : 0
+  });
+}
+
+// 가까이 붙은 세부 동네 이름표(.region-tag)가 서로 가리지 않게 자동 분산 (지도 점 위치는 그대로 유지)
+function spreadOverlappingRegionTags() {
+  if (mode !== 'lobby' || !selectedProvince) return;
+
+  const tags = [];
+  lobbyMarkers.forEach(m => {
+    const el = m.getElement ? m.getElement() : null;
+    if (!el) return;
+    const tag = el.querySelector('.region-tag');
+    if (!tag) return;
+    tag.style.transform = '';
+    tags.push(tag);
+  });
+
+  if (tags.length < 2) return;
+
+  const items = tags.map((el, idx) => {
+    const r = el.getBoundingClientRect();
+    return {
+      el,
+      idx,
+      x: r.left,
+      y: r.top,
+      w: r.width,
+      h: r.height,
+      dx: 0,
+      dy: 0
+    };
+  }).filter(it => it.w > 0 && it.h > 0);
+
+  if (items.length < 2) return;
+  items.sort((a, b) => a.y - b.y || a.x - b.x);
+
+  const gap = 4;
+  for (let pass = 0; pass < 4; pass++) {
+    for (let i = 0; i < items.length; i++) {
+      const a = items[i];
+      for (let j = i + 1; j < items.length; j++) {
+        const b = items[j];
+
+        const ax1 = a.x + a.dx - gap, ax2 = a.x + a.dx + a.w + gap;
+        const ay1 = a.y + a.dy - gap, ay2 = a.y + a.dy + a.h + gap;
+        const bx1 = b.x + b.dx - gap, bx2 = b.x + b.dx + b.w + gap;
+        const by1 = b.y + b.dy - gap, by2 = b.y + b.dy + b.h + gap;
+
+        const overlapX = Math.min(ax2, bx2) - Math.max(ax1, bx1);
+        const overlapY = Math.min(ay2, by2) - Math.max(ay1, by1);
+
+        if (overlapX > 0 && overlapY > 0) {
+          const acx = a.x + a.dx + a.w * 0.5;
+          const bcx = b.x + b.dx + b.w * 0.5;
+
+          if (overlapX <= overlapY * 1.45) {
+            const dir = Math.abs(bcx - acx) < 3 ? (i % 2 === 0 ? 1 : -1) : (bcx >= acx ? 1 : -1);
+            const shift = overlapX * 0.55;
+            a.dx -= dir * shift;
+            b.dx += dir * shift;
+          } else {
+            // 위쪽 이름표는 위로 살짝 올리고, 아래쪽 이름표는 점을 가리지 않게 좌우로 비켜섬
+            const lift = Math.min(overlapY * 0.65, 16);
+            a.dy -= lift;
+            const dir = Math.abs(bcx - acx) < 3 ? (j % 2 === 0 ? 1 : -1) : (bcx >= acx ? 1 : -1);
+            b.dx += dir * Math.min(overlapX * 0.45, 22);
+          }
+
+          a.dx = Math.max(-52, Math.min(52, a.dx));
+          b.dx = Math.max(-52, Math.min(52, b.dx));
+          a.dy = Math.max(-26, Math.min(0, a.dy));
+          b.dy = Math.max(-26, Math.min(0, b.dy));
+        }
+      }
+    }
+  }
+
+  items.forEach(it => {
+    if (Math.abs(it.dx) > 0.5 || Math.abs(it.dy) > 0.5) {
+      it.el.style.transform = `translate(${Math.round(it.dx)}px, ${Math.round(it.dy)}px)`;
+    }
+  });
+}
+
 map.on('load', () => {
   if (mode === 'lobby' && !selectedProvince) {
     fitKoreaMap(false);
+  }
+});
+
+map.on('moveend', () => {
+  if (mode === 'lobby' && selectedProvince) {
+    spreadOverlappingRegionTags();
   }
 });
 
@@ -148,10 +285,7 @@ function selectProvince(prov) {
   const hint = document.getElementById('lobbyHint');
   if (hint) hint.textContent = `📡 ${prov.name}의 세부 지역을 터치해 입장하세요`;
 
-  map.fitBounds(prov.bounds, {
-    padding: { top: 76, bottom: 54, left: 50, right: 50 },
-    duration: 550
-  });
+  fitProvinceMap(prov, true);
   renderLobbyRegions();
 }
 
@@ -355,6 +489,8 @@ function renderLobbyRegions() {
 
     lobbyMarkers.push(marker);
   });
+
+  requestAnimationFrame(spreadOverlappingRegionTags);
 }
 
 function openSheet(region) {
@@ -406,7 +542,7 @@ function openSheet(region) {
     btnEl.onclick = () => { playSfx('click'); closeSheet(true); };
   }
 
-  map.flyTo({ center: [region.lng, region.lat], zoom: 12.8, duration: 450 });
+  map.flyTo({ center: [region.lng, region.lat], zoom: Math.max(12.8, map.getZoom()), duration: 450 });
   sheet.classList.add('open');
 }
 
@@ -417,10 +553,7 @@ function closeSheet(resetView = true) {
 
   if (resetView && wasOpen && mode === 'lobby') {
     if (selectedProvince) {
-      map.fitBounds(selectedProvince.bounds, {
-        padding: { top: 76, bottom: 54, left: 50, right: 50 },
-        duration: 450
-      });
+      fitProvinceMap(selectedProvince, true);
     } else {
       fitKoreaMap(true);
     }
@@ -431,5 +564,6 @@ document.getElementById('filterBtn').addEventListener('click', function() {
   playSfx('click');
   filterActive = !filterActive;
   this.classList.toggle('active', filterActive);
+  if (selectedProvince) fitProvinceMap(selectedProvince, true);
   renderLobbyRegions();
 });
