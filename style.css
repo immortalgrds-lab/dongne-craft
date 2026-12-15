@@ -1791,3 +1791,21 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
   .auth-input { padding: 7px 10px; font-size: 13px; }
   .auth-note { margin-top: 8px; padding-top: 7px; font-size: 10px; }
 }
+
+/* ========== 전투 중 맵 이동 GPU 프레임 최적화 ========== */
+#battleCanvas {
+  will-change: transform;
+}
+#battleUI .battle-top,
+#battleUI .unit-count-hud,
+#battleUI .zoom-btn,
+#battleUI .base-upgrade-panel,
+#battleUI .quick-btn,
+#battleUI .command-dock {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+#battleUI .battle-top,
+#battleUI .command-dock {
+  background: rgba(9, 14, 26, 0.92);
+}
