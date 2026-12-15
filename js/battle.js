@@ -505,6 +505,7 @@ function startBattle(region) {
     document.getElementById('loadingModal').classList.add('hidden');
     document.getElementById('battleUI').classList.remove('hidden');
     document.getElementById('battleRegionName').textContent = region.shortName;
+    if (typeof updateProfileUI === 'function') updateProfileUI();
     document.getElementById('minimapWrap')?.classList.add('hidden');
     document.getElementById('btnMinimapToggle')?.classList.remove('active');
     document.getElementById('baseDangerVignette')?.classList.remove('active');

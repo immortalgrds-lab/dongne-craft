@@ -198,11 +198,17 @@ function updateProfileUI() {
   const myCount = bonus.count;
   const rank = getRankInfo(myCount);
   const rankEl = document.getElementById('rankBadge');
+  const battleRankEl = document.getElementById('battleRankBadge');
   const progEl = document.getElementById('progressInfo');
 
   if (rankEl) {
     rankEl.className = `rank-badge rank-tier-${rank.tier}`;
     rankEl.innerHTML = `<span class="rank-stars">${rank.stars}</span><span>${rank.title}</span>`;
+  }
+
+  if (battleRankEl) {
+    battleRankEl.className = `rank-badge battle-rank-badge rank-tier-${rank.tier}`;
+    battleRankEl.innerHTML = `<span class="rank-stars">${rank.stars}</span><span>${rank.title}</span>`;
   }
 
   if (progEl) {
