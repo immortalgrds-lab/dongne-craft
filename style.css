@@ -1461,3 +1461,188 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
     max-width: none;
   }
 }
+
+/* ========== 진급 연출 풀패키지 (3D 변신 · 후광 · 별 낙인 · 폭죽 · 로비 배지 여운) ========== */
+#resultBox {
+  position: relative;
+  z-index: 2;
+}
+
+/* 1. 황금 폭죽(컨페티) 레이어 */
+.promo-confetti-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 1;
+}
+@keyframes promoConfettiFall {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, -10vh, 0) rotateZ(0deg) rotateX(0deg);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--drift, 30px), 108vh, 0) rotateZ(540deg) rotateX(360deg);
+  }
+}
+.promo-confetti-piece {
+  position: absolute;
+  top: -14px;
+  border-radius: 2px;
+  opacity: 0;
+  animation: promoConfettiFall var(--dur, 2.8s) cubic-bezier(0.2, 0.7, 0.4, 1) var(--delay, 0s) forwards;
+}
+
+/* 2. 3D 카드 뒤집기 변신 + 회전 황금 후광 + 섬광 */
+.promo-portrait-wrap {
+  position: relative;
+  width: 80px;
+  height: 98px;
+  overflow: visible;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  perspective: 700px;
+}
+@keyframes promoHaloSpin {
+  0%   { transform: translate(-50%, -50%) rotate(0deg) scale(0.85); }
+  100% { transform: translate(-50%, -50%) rotate(360deg) scale(1); }
+}
+.promo-halo {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 148px;
+  height: 148px;
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+  background: repeating-conic-gradient(
+    from 0deg,
+    rgba(250, 204, 21, 0.48) 0deg 14deg,
+    transparent 14deg 30deg
+  );
+  -webkit-mask-image: radial-gradient(circle, rgba(0, 0, 0, 1) 28%, rgba(0, 0, 0, 0) 70%);
+  mask-image: radial-gradient(circle, rgba(0, 0, 0, 1) 28%, rgba(0, 0, 0, 0) 70%);
+  transition: opacity 0.45s ease;
+  z-index: 0;
+}
+.promo-halo.active {
+  opacity: 1;
+  animation: promoHaloSpin 7s linear infinite;
+}
+
+.promo-card-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  transform-style: preserve-3d;
+  transition: transform 0.75s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.promo-card-inner.flipped {
+  transform: rotateY(180deg);
+}
+
+.promo-card-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 2px solid #94a3b8;
+  background: radial-gradient(circle at 50% 30%, #1e3a8a, #090e1a);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.promo-card-back {
+  transform: rotateY(180deg);
+  border-color: #facc15;
+  box-shadow: 0 0 18px rgba(250, 204, 21, 0.75);
+}
+
+@keyframes promoCardFlash {
+  0%   { opacity: 0; transform: scale(0.7); }
+  30%  { opacity: 0.95; transform: scale(1.22); }
+  100% { opacity: 0; transform: scale(1.45); }
+}
+.promo-flash {
+  position: absolute;
+  inset: -6px;
+  border-radius: 14px;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 3;
+  background: radial-gradient(circle, #ffffff 0%, rgba(254, 240, 138, 0.9) 45%, rgba(250, 204, 21, 0) 78%);
+}
+.promo-flash.burst {
+  animation: promoCardFlash 0.52s ease-out forwards;
+}
+
+/* 3. 별(★) 계급장 쾅! 낙인 + 모달 타격 흔들림 */
+.promo-stars-stamp {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 22px;
+}
+@keyframes promoStarSlam {
+  0%   { opacity: 0; transform: scale(3.2) translateY(-10px) rotate(-18deg); }
+  65%  { opacity: 1; transform: scale(0.84) translateY(1px) rotate(4deg); }
+  100% { opacity: 1; transform: scale(1) translateY(0) rotate(0deg); }
+}
+.promo-star-unit {
+  display: inline-block;
+  font-size: 20px;
+  line-height: 1;
+  color: #fef08a;
+  opacity: 0;
+  text-shadow: 0 0 12px rgba(250, 204, 21, 0.95), 0 2px 4px rgba(0, 0, 0, 0.85);
+}
+.promo-star-unit.stamped {
+  animation: promoStarSlam 0.34s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes promoBoxShake {
+  0%, 100% { transform: translate(0, 0); }
+  25%      { transform: translate(-3px, 2px); }
+  50%      { transform: translate(3px, -2px); }
+  75%      { transform: translate(-2px, -1px); }
+}
+.result-box.promo-shake {
+  animation: promoBoxShake 0.18s ease-out;
+}
+
+/* 4. 로비 복귀 후 계급 배지 반짝임 여운 */
+@keyframes lobbyRankCelebrate {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 0 10px rgba(250, 204, 21, 0.55);
+  }
+  25%, 75% {
+    transform: scale(1.16);
+    box-shadow: 0 0 24px rgba(254, 240, 138, 1), 0 0 42px rgba(250, 204, 21, 0.85);
+  }
+  50% {
+    transform: scale(1.06);
+    box-shadow: 0 0 16px rgba(250, 204, 21, 0.75);
+  }
+}
+.rank-badge.rank-just-promoted {
+  animation: lobbyRankCelebrate 1.05s ease-in-out 3;
+  border-color: #fef08a !important;
+  z-index: 5;
+}
+
+@media (max-height: 460px) {
+  .promo-portrait-wrap { width: 62px; height: 76px; }
+  .promo-halo { width: 112px; height: 112px; }
+  .promo-stars-stamp { min-height: 17px; gap: 3px; }
+  .promo-star-unit { font-size: 16px; }
+}

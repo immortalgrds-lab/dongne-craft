@@ -271,6 +271,9 @@
 
     <!-- 전투 결과 모달 -->
     <div id="resultModal" class="result-modal hidden">
+      <!-- 진급 축하 황금 폭죽(컨페티) 레이어 -->
+      <div id="promoConfettiLayer" class="promo-confetti-layer"></div>
+
       <div id="resultBox" class="result-box">
         <div id="resultTitle" class="result-title">승리!</div>
 
@@ -279,12 +282,26 @@
           <div class="promo-badge-top">✨ SPECIAL PROMOTION ✨</div>
           <div class="promo-content">
             <div id="promoPortraitWrap" class="promo-portrait-wrap">
-              <img id="promoPortraitImg" class="promo-portrait hidden" alt="진급 사령관" />
-              <div id="promoPortraitFallback" class="promo-portrait-fallback">★</div>
+              <div id="promoHalo" class="promo-halo"></div>
+              <div id="promoCardInner" class="promo-card-inner">
+                <!-- 앞면: 이전 계급 -->
+                <div class="promo-card-face promo-card-front">
+                  <img id="promoPrevImg" class="promo-portrait hidden" alt="이전 계급" />
+                  <div id="promoPrevFallback" class="promo-portrait-fallback">🎖️</div>
+                </div>
+                <!-- 뒷면: 진급 후 새 계급 -->
+                <div class="promo-card-face promo-card-back">
+                  <img id="promoPortraitImg" class="promo-portrait hidden" alt="진급 사령관" />
+                  <div id="promoPortraitFallback" class="promo-portrait-fallback">★</div>
+                </div>
+              </div>
+              <div id="promoFlash" class="promo-flash"></div>
             </div>
+
             <div class="promo-text-wrap">
               <div class="promo-congrats">🎉 특별 진급을 축하합니다!</div>
               <div id="promoRankFlow" class="promo-rank-flow">예비 지휘관 ➔ ★ 지역 여단장</div>
+              <div id="promoStarsStamp" class="promo-stars-stamp"></div>
               <div id="promoNewRankBadge" class="promo-new-rank">★ 지역 여단장</div>
             </div>
           </div>
