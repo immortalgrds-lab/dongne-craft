@@ -1,5 +1,5 @@
 // =========================================================
-// PC 마우스 + 모바일 양손 동시 터치 조작 (사령부 50% 클릭 판정 보정 + 전투기 공중 직접 선택 + 이동 중 교전 + 포탑 단독 선택 불가)
+// PC 마우스 + 모바일 양손 동시 터치 조작 (🏠 본진 바로가기/선택 버튼 + 사령부 50% 클릭 판정 + 전투기 공중 직접 선택 + 포탑 단독 선택 불가)
 // =========================================================
 
 const mapEl = document.getElementById('map');
@@ -181,6 +181,12 @@ function syncRosterButtonStates() {
     if (btn) btn.classList.toggle('selected', activeRosterGroup === g);
   });
 
+  const isBaseSelected = !!(battleState && battleState.baseSelected);
+  const baseBtn = document.getElementById('btnBaseFocus');
+  if (baseBtn) {
+    baseBtn.classList.toggle('active', isBaseSelected);
+  }
+
   const hasSelection = !!(battleState && (battleState.selectedUnitIds.length > 0 || battleState.baseSelected));
   const indBtn = document.getElementById('btnFloatingClear');
   if (indBtn) {
@@ -231,6 +237,20 @@ function selectPlayerBaseImmediate() {
     alpha: 1
   });
   updateGuideText();
+}
+
+// 🏠 본진 전용 버튼: 즉시 아군 사령부 선택(업그레이드 패널 오픈) + 카메라를 본진 중앙으로 부드럽게 이동
+function focusAndSelectPlayerBase() {
+  if (!battleState || battleState.ended) return;
+  resetBattlePanState();
+  selectPlayerBaseImmediate();
+  const defaultPitch = (typeof BATTLE_DEFAULT_PITCH === 'number') ? BATTLE_DEFAULT_PITCH : 46;
+  map.easeTo({
+    center: [battleState.pBase.lng, battleState.pBase.lat],
+    pitch: is3DView ? defaultPitch : 0,
+    padding: { top: 56, bottom: 90, left: 40, right: 40 },
+    duration: 420
+  });
 }
 
 function toggleMinimap() {
