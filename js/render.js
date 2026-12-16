@@ -1,5 +1,5 @@
 // =========================================================
-// 와이드 뷰포트 2.5D 캔버스 (사령부 50% 축소 · 반투명 랜드마크 청사 · 랜드마크 안내글 유닛 아래 레이어 분리 · 전투기 공중 점선 선택)
+// 와이드 뷰포트 2.5D 캔버스 (전차 직선 포탄 + 공중 전투기 실시간 추적 명중 + 사령부 50% 축소 + 반투명 랜드마크)
 // =========================================================
 
 const viewportEl = document.getElementById('gameViewport');
@@ -346,7 +346,7 @@ function drawLandmarkBuilding(lm, pt, frame, scale, tilt, squashY) {
   ctx.save();
   ctx.translate(pt.x, pt.y);
   ctx.scale(scale, scale);
-  ctx.globalAlpha = 0.50; // 반투명 랜드마크 건물
+  ctx.globalAlpha = 0.50;
 
   drawGroundShadow(26, 22, tilt, squashY, 7, 5, 0.34);
 
@@ -604,7 +604,7 @@ function drawTurretShape(t, pt, frame, scale, tilt, squashY) {
   ctx.restore();
 }
 
-// 50% 축소된 2단 2.5D 장갑 사령부 기지 (건물은 절반 크기, 체력바·명패는 선명한 가독성 유지)
+// 50% 축소된 2단 2.5D 장갑 사령부 기지
 function drawBaseShape(b, pt, frame, isSelected, scale, tilt, squashY) {
   const isPlayer = (b.team === 'player');
   const accent = isPlayer ? '#38bdf8' : '#ef4444';
@@ -625,7 +625,6 @@ function drawBaseShape(b, pt, frame, isSelected, scale, tilt, squashY) {
   ctx.translate(pt.x, pt.y);
   ctx.scale(scale, scale);
 
-  // 사령부 건물 본체 50% 축소 렌더링
   ctx.save();
   ctx.scale(0.5, 0.5);
 
@@ -850,9 +849,8 @@ function drawBaseShape(b, pt, frame, isSelected, scale, tilt, squashY) {
   ctx.arc(0, radarY, 3, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.restore(); // 50% 축소 종료
+  ctx.restore();
 
-  // 체력바 & 사령부 명패 (축소된 건물 크기에 맞춰 깔끔하고 선명하게 표시)
   const ratio = Math.max(0, b.hp / b.maxHp);
   const barY = radarY * 0.5 - 11;
   ctx.fillStyle = '#0f172a';
@@ -1552,7 +1550,6 @@ function drawBattle() {
     ctx.fillText('🚩', p2.x, p2.y - 4);
   }
 
-  // 함께 이동 명령을 받은 유닛들은 1개의 깔끔한 단일 점선으로 표시 (지상 부대는 도로 경로를 따라 표시)
   const moveOrderGroups = new Map();
   st.units.forEach(u => {
     if (u.team === 'player' && u.path.length > 0) {
@@ -1713,11 +1710,21 @@ function drawBattle() {
   airRenderables.sort((a, b) => a.sortY - b.sortY);
   airRenderables.forEach(item => item.draw());
 
-  // 5. 투사체(보병 연발 · 포탑 M60 · 전차 포탄 · 전투기 미사일)
+  // 5. 투사체(보병 연발 · 포탑 M60 · 전차 직선 포탄 · 전투기 미사일)
   st.lasers.forEach(l => {
     if (l.delay && l.delay > 0) {
       l.delay--;
       return;
+    }
+
+    // 이동 중인 목표(특히 공중 전투기)를 실시간으로 추적해 정확히 기체에 명중
+    if (l.targetId !== null && l.targetId !== undefined) {
+      const liveTarget = st.units.find(u => u.id === l.targetId && u.hp > 0);
+      if (liveTarget) {
+        l.lat2 = liveTarget.lat + (l.offLat || 0);
+        l.lng2 = liveTarget.lng + (l.offLng || 0);
+        if (!l.targetKind && liveTarget.kind) l.targetKind = liveTarget.kind;
+      }
     }
 
     if (isPointInVision(l.lat1, l.lng1) || isPointInVision(l.lat2, l.lng2)) {
@@ -1725,12 +1732,23 @@ function drawBattle() {
       const p2 = project(l.lat2, l.lng2);
       const ps1 = s * getSafePerspective(p1.y);
       const ps2 = s * getSafePerspective(p2.y);
-      const yOff = l.kind === 'fighter'
-        ? (-41.4 * tilt * ps1)
-        : (l.kind === 'turret' ? (-35.5 * tilt * ps1) : (l.kind === 'tank' ? (-8.2 * tilt * ps1) : (-6 * tilt * ps1)));
 
-      const sx = p1.x, sy = p1.y + yOff;
-      const ex = p2.x, ey = p2.y - 4 * tilt * ps2;
+      let sx, sy;
+      if (l.kind === 'tank') {
+        const shotAngle = (typeof l.angle === 'number') ? l.angle : Math.atan2(-(p2.y - p1.y), p2.x - p1.x);
+        sx = p1.x + 18 * ps1 * Math.cos(shotAngle);
+        sy = p1.y + (-11.0 * tilt + 18 * Math.sin(shotAngle) * squashY) * ps1;
+      } else {
+        const yOff = l.kind === 'fighter'
+          ? (-41.4 * tilt * ps1)
+          : (l.kind === 'turret' ? (-35.5 * tilt * ps1) : (-6 * tilt * ps1));
+        sx = p1.x;
+        sy = p1.y + yOff;
+      }
+
+      // 전투기를 조준할 때는 공중 전투기 기체 높이(-41.4 * tilt * ps2)에 정확히 도달
+      const targetYOff = (l.targetKind === 'fighter') ? (-41.4 * tilt * ps2) : (-4 * tilt * ps2);
+      const ex = p2.x, ey = p2.y + targetYOff;
       const maxL = l.maxLife || 10;
       const t = Math.max(0, Math.min(1, 1 - l.life / maxL));
       const scaleClamped = Math.min(1.75, Math.max(0.75, (ps1 + ps2) * 0.5));
@@ -1817,19 +1835,17 @@ function drawBattle() {
         }
 
       } else if (l.kind === 'tank') {
-        const arc = Math.sin(t * Math.PI) * 14 * scaleClamped;
-        const tTail = Math.max(0, t - 0.22);
-        const arcTail = Math.sin(tTail * Math.PI) * 14 * scaleClamped;
-
+        // 보병·전차 및 전투기 모두 직선 궤적으로 포탄 발사
+        const tTail = Math.max(0, t - 0.24);
         const tx = sx + (ex - sx) * t;
-        const ty = sy + (ey - sy) * t - arc;
+        const ty = sy + (ey - sy) * t;
         const tx0 = sx + (ex - sx) * tTail;
-        const ty0 = sy + (ey - sy) * tTail - arcTail;
+        const ty0 = sy + (ey - sy) * tTail;
 
         ctx.beginPath();
         ctx.moveTo(tx0, ty0);
         ctx.lineTo(tx, ty);
-        ctx.strokeStyle = 'rgba(251, 146, 60, 0.75)';
+        ctx.strokeStyle = 'rgba(251, 146, 60, 0.85)';
         ctx.lineWidth = 3.2 * scaleClamped;
         ctx.lineCap = 'round';
         ctx.stroke();
@@ -1843,7 +1859,7 @@ function drawBattle() {
         ctx.stroke();
 
         if (l.life <= 2) {
-          drawMuzzleFlash(ex, ey, 9 * scaleClamped, false);
+          drawMuzzleFlash(ex, ey, 9.5 * scaleClamped, false);
         }
 
       } else if (l.kind === 'fighter') {

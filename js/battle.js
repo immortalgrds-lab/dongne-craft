@@ -1,5 +1,5 @@
 // =========================================================
-// RTS 전투 루프 (랜드마크 기준 사령부 최대 거리 대칭 배치 + 사령부 50% 크기 보정 + 도로 전용 이동 + 이동 중 교전 + 아군 위/아래 랜덤)
+// RTS 전투 루프 (전차·유닛 투사체 목표 추적 및 공중/지상 명중 보정 + 대칭 이격 배치 + 도로 전용 이동 + 이동 중 교전)
 // =========================================================
 
 function getLandmarkName(region) {
@@ -426,7 +426,6 @@ function distPointToSeg(lat, lng, a, b) {
   return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
 }
 
-// 지상 유닛이 도로 폭 밖(건물 위)으로 밀리지 않도록 도로 안쪽으로 보정
 function clampGroundPointToRoad(roadGraph, lat, lng, maxOffset = GROUND_ROAD_MAX_OFFSET) {
   if (!roadGraph || !roadGraph.nodes || roadGraph.nodes.length === 0) return { lat, lng };
   const snap = findNearestPointOnRoad(roadGraph, lat, lng);
@@ -446,7 +445,6 @@ function selectFairBattleSites(roadGraph, region) {
   const mainNodes = getLargestRoadComponent(roadGraph);
   const pool = mainNodes.length >= 10 ? mainNodes : roadGraph.nodes;
 
-  // 도로망 외곽 경계의 정중앙에 랜드마크를 배치해 남·북 양쪽 모두 최대 거리 확보
   let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
   pool.forEach(n => {
     if (n.lat < minLat) minLat = n.lat;
@@ -464,7 +462,6 @@ function selectFairBattleSites(roadGraph, region) {
     if (d < bestCenterD) { bestCenterD = d; lNode = n; }
   }
 
-  // 랜드마크에서 최대한 멀리 떨어지면서도 양쪽 거리가 거의 같은 남/북 반대 방향 쌍 탐색
   const pickFarthestFairPair = (minDist, minLatGap, maxDiffRatio) => {
     const southCands = [];
     const northCands = [];
@@ -477,7 +474,6 @@ function selectFairBattleSites(roadGraph, region) {
     }
     if (southCands.length === 0 || northCands.length === 0) return null;
 
-    // 먼 노드부터 우선 검사해 랜드마크에서 최대한 멀리 배치
     southCands.sort((a, b) => b.dist - a.dist);
     northCands.sort((a, b) => b.dist - a.dist);
     const topSouth = southCands.slice(0, 95);
@@ -499,7 +495,6 @@ function selectFairBattleSites(roadGraph, region) {
         const diff = Math.abs(s.dist - n.dist);
         if (diff > Math.max(0.00038, meanDist * maxDiffRatio)) continue;
 
-        // 거리가 멀수록 가점(+), 양쪽 거리 차이나 각도 치우침은 감점(-)
         const score = meanDist - diff * 6.0 - (1 + cosAng) * 0.0018;
         if (score > bestScore) {
           bestScore = score;
@@ -524,7 +519,6 @@ function selectFairBattleSites(roadGraph, region) {
     };
   }
 
-  // 도로가 극도로 적은 지형에서도 남쪽 끝·북쪽 끝 연결 도로 노드를 선택
   let bestS = pool[0], bestN = pool[pool.length - 1];
   let maxDS = -1, maxDN = -1;
   for (const n of pool) {
@@ -792,7 +786,6 @@ function startBattle(region) {
     battleLoop();
   });
 
-  // 랜드마크에서 사령부를 최대한 멀리 배치할 수 있도록 광역 도로망(zoom 14.3) 추출
   map.jumpTo({ center: [region.lng, region.lat], zoom: 14.3, pitch: 0 });
 }
 
@@ -807,7 +800,6 @@ function createUnit(team, kind, lat, lng, nodeId) {
   let spawnLat = lat + (Math.random() - 0.5) * 0.00005;
   let spawnLng = lng + (Math.random() - 0.5) * 0.00006;
 
-  // 보병·전차는 생성 시에도 반드시 도로 위에 위치하도록 보정
   if (s.type !== 'air' && battleState && battleState.roadGraph) {
     const clamped = clampGroundPointToRoad(battleState.roadGraph, spawnLat, spawnLng, GROUND_ROAD_MAX_OFFSET * 0.8);
     spawnLat = clamped.lat;
@@ -847,7 +839,6 @@ function getPairMinSep(a, b) {
   return (aR + bR) * 0.0000125;
 }
 
-// 보병·전차는 건물을 피해 반드시 도로망(roadGraph)을 따라서만 이동, 전투기는 고층 건물 회피 최단 항로
 function setUnitRoadTarget(u, destLat, destLng) {
   if (!battleState) return;
   if (u.type === 'air') {
@@ -966,8 +957,6 @@ function assignGroupRoadTarget(units, destLat, destLng) {
   }
 }
 
-// 이동 중인 모든 유닛은 겹침 허용(기존 정지 유닛 밀림 방지),
-// 정지한 유닛끼리만 같은 층(지상↔지상, 공중↔공중) 분리 + 지상 유닛은 도로 폭 안으로 유지
 function separateOverlappingUnits(st) {
   const stoppedUnits = st.units.filter(u => u.hp > 0 && !u.moving);
   if (stoppedUnits.length < 2) return;
@@ -1045,7 +1034,6 @@ function separateOverlappingUnits(st) {
   }
 }
 
-// 상단 아군 vs 적군 승세(유리함) 막대 그래프 갱신 (양 끝 아군/적군 표시)
 function updateLossGraph(st) {
   const pBar = document.getElementById('pLossBar');
   const eBar = document.getElementById('eLossBar');
@@ -1281,12 +1269,18 @@ function battleLoop() {
         burstDelays.forEach((delay, b) => {
           const isFinisher = (b === burstDelays.length - 1);
           const side = (b % 2 === 0) ? -1 : 1;
+          const offLat = (Math.random() - 0.5) * 0.00005;
+          const offLng = (Math.random() - 0.5) * 0.00006;
           st.lasers.push({
             lat1: t.lat, lng1: t.lng,
-            lat2: bestTarget.lat + (Math.random() - 0.5) * 0.00005,
-            lng2: bestTarget.lng + (Math.random() - 0.5) * 0.00006,
+            lat2: bestTarget.lat + offLat,
+            lng2: bestTarget.lng + offLng,
+            offLat,
+            offLng,
             kind: 'turret',
             team: t.team,
+            targetId: bestTarget.id,
+            targetKind: bestTarget.kind || null,
             side,
             isHeavy: isFinisher,
             color: t.team === 'player' ? '#facc15' : '#fb7185',
@@ -1352,6 +1346,9 @@ function battleLoop() {
         target.hp -= Math.round(u.dmg * counterMult * (u.team === 'player' ? playerAtkMult : enemyAtkMult));
         u.cd = u.maxCd; u.fireFlash = 7;
 
+        const tId = (target.id !== undefined) ? target.id : null;
+        const tKind = target.kind || null;
+
         if (counterMult > 1.0 && Math.random() < 0.35 && isPointInVision(target.lat, target.lng)) {
           spawnFloatingText(target.lat, target.lng, '상성!', '#facc15');
         }
@@ -1359,11 +1356,17 @@ function battleLoop() {
 
         if (u.kind === 'marine') {
           for (let b = 0; b < 4; b++) {
+            const offLat = (Math.random() - 0.5) * 0.00004;
+            const offLng = (Math.random() - 0.5) * 0.00005;
             st.lasers.push({
               lat1: u.lat, lng1: u.lng,
-              lat2: target.lat + (Math.random() - 0.5) * 0.00004,
-              lng2: target.lng + (Math.random() - 0.5) * 0.00005,
+              lat2: target.lat + offLat,
+              lng2: target.lng + offLng,
+              offLat,
+              offLng,
               kind: 'marine',
+              targetId: tId,
+              targetKind: tKind,
               color: u.team === 'player' ? '#fef08a' : '#fca5a5',
               delay: b * 3,
               life: 10,
@@ -1372,8 +1375,12 @@ function battleLoop() {
           }
         } else if (u.kind === 'tank') {
           st.lasers.push({
-            lat1: u.lat, lng1: u.lng, lat2: target.lat, lng2: target.lng,
+            lat1: u.lat, lng1: u.lng,
+            lat2: target.lat, lng2: target.lng,
             kind: 'tank',
+            angle: u.angle,
+            targetId: tId,
+            targetKind: tKind,
             color: u.team === 'player' ? '#f59e0b' : '#ef4444',
             delay: 0,
             life: 16,
@@ -1381,11 +1388,17 @@ function battleLoop() {
           });
         } else if (u.kind === 'fighter') {
           for (let m = 0; m < 2; m++) {
+            const offLat = (Math.random() - 0.5) * 0.00003;
+            const offLng = (Math.random() - 0.5) * 0.00003;
             st.lasers.push({
               lat1: u.lat, lng1: u.lng,
-              lat2: target.lat + (Math.random() - 0.5) * 0.00003,
-              lng2: target.lng + (Math.random() - 0.5) * 0.00003,
+              lat2: target.lat + offLat,
+              lng2: target.lng + offLng,
+              offLat,
+              offLng,
               kind: 'fighter',
+              targetId: tId,
+              targetKind: tKind,
               color: u.team === 'player' ? '#38bdf8' : '#f87171',
               delay: m * 4,
               life: 18,
@@ -1395,7 +1408,8 @@ function battleLoop() {
         } else {
           st.lasers.push({
             lat1: u.lat, lng1: u.lng, lat2: target.lat, lng2: target.lng,
-            kind: u.kind, color: u.team === 'player' ? '#38bdf8' : '#f87171',
+            kind: u.kind, targetId: tId, targetKind: tKind,
+            color: u.team === 'player' ? '#38bdf8' : '#f87171',
             delay: 0, life: 8, maxLife: 8
           });
         }
