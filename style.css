@@ -1829,3 +1829,79 @@ button:active:not(.disabled):not(.btn-offline) { transform: scale(0.92); }
     border-width: 2.5px;
   }
 }
+
+/* ========== 상단 아군·적군 승률 그래프 확대(길고 두껍게) & 양 끝 아군/적군 표시 ========== */
+.loss-graph-wrap {
+  flex: 1 1 260px;
+  max-width: 560px;
+  min-width: 210px;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  background: rgba(2, 6, 23, 0.72);
+  border-radius: 10px;
+  border: 1.5px solid rgba(148, 163, 184, 0.48);
+}
+.loss-graph-wrap .lg-p,
+.loss-graph-wrap .lg-e {
+  font-size: 13px;
+  font-weight: 900;
+  white-space: nowrap;
+  flex-shrink: 0;
+  line-height: 1;
+  text-shadow: 0 1px 3px #000;
+}
+.loss-graph-wrap .lg-p b,
+.loss-graph-wrap .lg-e b {
+  font-size: 14px;
+}
+.loss-graph-bar {
+  flex: 1;
+  min-width: 90px;
+  height: 22px;
+  border-width: 2px;
+  border-color: #e2e8f0;
+  box-shadow: 0 0 12px rgba(0, 0, 0, 0.75), inset 0 2px 5px rgba(0, 0, 0, 0.85);
+}
+.loss-bar-p {
+  background: linear-gradient(180deg, #7dd3fc 0%, #0284c7 55%, #0369a1 100%);
+  border-right: 2.5px solid #ffffff;
+}
+.loss-bar-e {
+  background: linear-gradient(180deg, #fca5a5 0%, #ef4444 55%, #b91c1c 100%);
+}
+
+@media (max-height: 520px) {
+  .loss-graph-wrap {
+    flex: 1 1 180px;
+    max-width: none;
+    min-width: 170px;
+    gap: 6px;
+    padding: 3px 7px;
+  }
+  .loss-graph-wrap .lg-p,
+  .loss-graph-wrap .lg-e {
+    font-size: 11px;
+  }
+  .loss-graph-wrap .lg-p b,
+  .loss-graph-wrap .lg-e b {
+    font-size: 12px;
+  }
+  .loss-graph-bar {
+    height: 18px;
+    min-width: 72px;
+  }
+}
+
+@media (max-width: 768px) and (orientation: portrait) {
+  .loss-graph-wrap {
+    order: 3;
+    flex: 1 1 100%;
+    max-width: none;
+    padding: 4px 8px;
+  }
+  .loss-graph-bar {
+    height: 20px;
+  }
+}
