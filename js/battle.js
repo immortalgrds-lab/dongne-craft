@@ -1,5 +1,5 @@
 // =========================================================
-// RTS 전투 루프 (전투 기본 2.5D 시점 전환 + 그룹 이동 단일 목적지 + 적 포탑 집중 공격 + 이동 중 겹침 허용 + 층별 분리)
+// RTS 전투 루프 (랜드마크 대칭 이격 배치 + 아군 위/아래 랜덤 배치 + 2.5D 기본 시점 + 그룹 단일 점선 + 적 포탑 공격 + 진급 풀패키지)
 // =========================================================
 
 function getLandmarkName(region) {
@@ -238,7 +238,9 @@ function handleGuestCommandOnHost(cmd) {
       id: nextUnitId++, team: 'enemy', lat: cmd.lat, lng: cmd.lng,
       hp: TURRET_SPEC.hp, maxHp: TURRET_SPEC.maxHp,
       dmg: TURRET_SPEC.dmg, range: TURRET_SPEC.range,
-      cd: 0, maxCd: TURRET_SPEC.cd, angle: (3 * Math.PI) / 4, fireFlash: 0
+      cd: 0, maxCd: TURRET_SPEC.cd,
+      angle: Math.atan2(-(st.landmark.lat - cmd.lat), (st.landmark.lng - cmd.lng) * 0.82),
+      fireFlash: 0
     });
   } else if (cmd.type === 'AIRSTRIKE') {
     if (st.enemyAirstrikeCd > 0 || st.enemyEnergy < 80) return;
@@ -271,11 +273,27 @@ function applyHostStateOnGuest(snap) {
   if (!battleState || battleState.ended) return;
   const st = battleState;
 
+  const prevPLat = st.pBase.lat;
+  const prevPLng = st.pBase.lng;
   st.pBase.hp = snap.eHp; st.pBase.lat = snap.eLat; st.pBase.lng = snap.eLng;
   st.eBase.hp = snap.pHp; st.eBase.lat = snap.pLat; st.eBase.lng = snap.pLng;
   st.energy = snap.eEnergy;
   st.airstrikeCd = snap.eAirCd || 0;
   if (snap.eUpg) st.upgrades = snap.eUpg;
+
+  // PvP 방장이 랜덤 배치한 위/아래 진영에 맞춰 도전자 카메라도 최초 1회 자동 동기화
+  if (!st.guestSyncedBaseCam && snap.eLat && snap.eLng) {
+    st.guestSyncedBaseCam = true;
+    if (getDist(prevPLat, prevPLng, st.pBase.lat, st.pBase.lng) > 0.0006) {
+      const defaultPitch = (typeof BATTLE_DEFAULT_PITCH === 'number') ? BATTLE_DEFAULT_PITCH : 46;
+      map.easeTo({
+        center: [st.pBase.lng * 0.65 + st.landmark.lng * 0.35, st.pBase.lat * 0.65 + st.landmark.lat * 0.35],
+        zoom: 15.6,
+        pitch: is3DView ? defaultPitch : 0,
+        duration: 500
+      });
+    }
+  }
 
   if (snap.lm) {
     st.landmark.owner = snap.lm.owner === 'player' ? 'enemy' : (snap.lm.owner === 'enemy' ? 'player' : 'neutral');
@@ -324,26 +342,89 @@ function spawnFloatingText(lat, lng, text, color = '#facc15') {
   battleState.floatingTexts.push({ lat, lng, text, color, life: 36, maxLife: 36 });
 }
 
-function findFairLandmarkNode(roadGraph, pNode, eNode) {
-  const path = findRoadPath(roadGraph, pNode.id, eNode.id);
-  if (path.length >= 2) {
-    const fullPath = [pNode, ...path];
-    let totalDist = 0;
-    const cumDists = [0];
-    for (let i = 1; i < fullPath.length; i++) {
-      totalDist += getDist(fullPath[i - 1].lat, fullPath[i - 1].lng, fullPath[i].lat, fullPath[i].lng);
-      cumDists.push(totalDist);
-    }
-    const halfDist = totalDist / 2;
-    let bestNode = fullPath[Math.floor(fullPath.length / 2)];
-    let bestDiff = Infinity;
-    for (let i = 0; i < fullPath.length; i++) {
-      const diff = Math.abs(cumDists[i] - halfDist);
-      if (diff < bestDiff) { bestDiff = diff; bestNode = fullPath[i]; }
-    }
-    return bestNode;
+// 랜드마크 중심 + 위/아래 사령부를 공평한 대칭 거리 & 충분한 최소 이격 거리로 배치
+function selectFairBattleSites(roadGraph, region) {
+  const MIN_DIST = 0.0022;     // 랜드마크와 사령부 간 최소 이격 거리 (너무 가까워지지 않게 보장)
+  const TARGET_DIST = 0.0026;  // 랜드마크와 사령부 간 목표 대칭 거리
+  const MAX_DIST = 0.0035;
+  const MIN_LAT_GAP = 0.0012;  // 위/아래 구분이 뚜렷하도록 최소 위도 차
+
+  // 1. 도로망 중심과 지역 중심의 중간 지점에서 랜드마크 노드 선택
+  let sumLat = 0, sumLng = 0;
+  roadGraph.nodes.forEach(n => { sumLat += n.lat; sumLng += n.lng; });
+  const avgLat = sumLat / roadGraph.nodes.length;
+  const avgLng = sumLng / roadGraph.nodes.length;
+  const centerLat = region.lat * 0.55 + avgLat * 0.45;
+  const centerLng = region.lng * 0.55 + avgLng * 0.45;
+  const lNode = findNearestRoadNode(roadGraph, centerLat, centerLng);
+
+  // 2. 랜드마크 기준 아래쪽(남) / 위쪽(북) 도로 노드 후보 선별
+  const southCands = [];
+  const northCands = [];
+  for (const n of roadGraph.nodes) {
+    const d = getDist(lNode.lat, lNode.lng, n.lat, n.lng);
+    if (d < MIN_DIST || d > MAX_DIST) continue;
+    const dLat = n.lat - lNode.lat;
+    if (dLat <= -MIN_LAT_GAP) southCands.push({ node: n, dist: d });
+    else if (dLat >= MIN_LAT_GAP) northCands.push({ node: n, dist: d });
   }
-  return findNearestRoadNode(roadGraph, (pNode.lat + eNode.lat) / 2, (pNode.lng + eNode.lng) / 2);
+
+  const sortByTarget = (a, b) => Math.abs(a.dist - TARGET_DIST) - Math.abs(b.dist - TARGET_DIST);
+  southCands.sort(sortByTarget);
+  northCands.sort(sortByTarget);
+  const topSouth = southCands.slice(0, 70);
+  const topNorth = northCands.slice(0, 70);
+
+  let bestPair = null;
+  let bestScore = Infinity;
+
+  for (const s of topSouth) {
+    const svx = (s.node.lng - lNode.lng) * 0.82;
+    const svy = s.node.lat - lNode.lat;
+    for (const n of topNorth) {
+      const nvx = (n.node.lng - lNode.lng) * 0.82;
+      const nvy = n.node.lat - lNode.lat;
+      // 랜드마크를 사이에 두고 반대 방향(약 140°~180°)에 위치한 쌍만 허용
+      const cosAng = (svx * nvx + svy * nvy) / (s.dist * n.dist);
+      if (cosAng > -0.76) continue;
+
+      const diff = Math.abs(s.dist - n.dist);
+      const meanDist = (s.dist + n.dist) * 0.5;
+      const score = diff * 12 + Math.abs(meanDist - TARGET_DIST) * 1.5 + (1 + cosAng) * 0.0025;
+      if (score < bestScore) {
+        bestScore = score;
+        bestPair = { south: s.node, north: n.node, dS: s.dist, dN: n.dist };
+      }
+    }
+  }
+
+  // 양쪽 사령부가 모두 MIN_DIST 이상 떨어져 있고 거리 차가 0.00018 이하로 공평하면 실제 도로 노드 사용
+  if (bestPair && Math.abs(bestPair.dS - bestPair.dN) <= 0.00018) {
+    return {
+      landmarkNode: lNode,
+      southSite: { id: bestPair.south.id, lat: bestPair.south.lat, lng: bestPair.south.lng },
+      northSite: { id: bestPair.north.id, lat: bestPair.north.lat, lng: bestPair.north.lng }
+    };
+  }
+
+  // 도로가 한쪽으로 치우친 지형에서도 정확히 대칭 거리(TARGET_DIST)와 최소 이격 거리 보장
+  const diagAngle = (Math.random() < 0.5) ? (Math.PI * 0.34) : (Math.PI * 0.66);
+  const offLat = Math.sin(diagAngle) * TARGET_DIST;
+  const offLng = (Math.cos(diagAngle) * TARGET_DIST) / 0.82;
+
+  const southLat = lNode.lat - offLat;
+  const southLng = lNode.lng - offLng;
+  const northLat = lNode.lat + offLat;
+  const northLng = lNode.lng + offLng;
+
+  const nearS = findNearestRoadNode(roadGraph, southLat, southLng);
+  const nearN = findNearestRoadNode(roadGraph, northLat, northLng);
+
+  return {
+    landmarkNode: lNode,
+    southSite: { id: nearS.id, lat: southLat, lng: southLng },
+    northSite: { id: nearN.id, lat: northLat, lng: northLng }
+  };
 }
 
 let buildingScanTimer = null;
@@ -355,6 +436,7 @@ function scanAndMergeTallBuildings() {
   battleState.tallBuildings = mergeBuildingBoxes([...battleState.tallBuildings, ...newlyFound]);
 }
 
+// 맵 드래그 중에는 건물 스캔을 미루고, 완전히 멈춘 뒤 0.45초 후 1회만 실행
 function scheduleTallBuildingScan() {
   if (mode !== 'battle' || !battleState) return;
   if (buildingScanTimer) clearTimeout(buildingScanTimer);
@@ -389,7 +471,9 @@ function tryBuildEnemyTurret(st) {
     id: nextUnitId++, team: 'enemy', lat: snap.lat, lng: snap.lng,
     hp: TURRET_SPEC.hp, maxHp: TURRET_SPEC.maxHp,
     dmg: TURRET_SPEC.dmg, range: TURRET_SPEC.range,
-    cd: 0, maxCd: TURRET_SPEC.cd, angle: (3 * Math.PI) / 4, fireFlash: 0
+    cd: 0, maxCd: TURRET_SPEC.cd,
+    angle: Math.atan2(-(st.landmark.lat - snap.lat), (st.landmark.lng - snap.lng) * 0.82),
+    fireFlash: 0
   });
 
   if (isPointInVision(snap.lat, snap.lng)) {
@@ -456,7 +540,7 @@ function startBattle(region) {
 
   document.getElementById('lobbyUI').classList.add('hidden');
   document.getElementById('loadingModal').classList.remove('hidden');
-  document.getElementById('loadingText').textContent = `${region.shortName} 2.5D 전장 분석 중...`;
+  document.getElementById('loadingText').textContent = `${region.shortName} 3D 전장 분석 중...`;
 
   lobbyMarkers.forEach(m => m.remove());
   lobbyMarkers = [];
@@ -464,7 +548,7 @@ function startBattle(region) {
   map.stop();
   map.dragPan.disable();
   map.setMaxBounds(null);
-  map.setMinZoom(14.8);
+  map.setMinZoom(14.6);
 
   map.once('idle', () => {
     if (mode !== 'battle') return;
@@ -478,29 +562,18 @@ function startBattle(region) {
       return;
     }
 
-    let gMinLat = Infinity, gMaxLat = -Infinity, gMinLng = Infinity, gMaxLng = -Infinity;
-    roadGraph.nodes.forEach(n => {
-      if (n.lat < gMinLat) gMinLat = n.lat;
-      if (n.lat > gMaxLat) gMaxLat = n.lat;
-      if (n.lng < gMinLng) gMinLng = n.lng;
-      if (n.lng > gMaxLng) gMaxLng = n.lng;
-    });
+    const { landmarkNode: lNode, southSite, northSite } = selectFairBattleSites(roadGraph, region);
 
-    const halfLat = Math.min(0.0020, (gMaxLat - gMinLat) * 0.36);
-    const halfLng = Math.min(0.0024, (gMaxLng - gMinLng) * 0.36);
-
-    const swNode = findNearestRoadNode(roadGraph, region.lat - halfLat, region.lng - halfLng);
-    const neNode = findNearestRoadNode(roadGraph, region.lat + halfLat, region.lng + halfLng);
-    const lNode = findFairLandmarkNode(roadGraph, swNode, neNode);
-
+    // 아군 진영 위(북쪽) / 아래(남쪽) 랜덤 배치 (PvP는 방장이 랜덤 결정 후 도전자에 자동 동기화)
     const isGuest = (typeof isPvpGuest === 'function' && isPvpGuest());
-    const pNode = isGuest ? neNode : swNode;
-    const eNode = isGuest ? swNode : neNode;
+    const playerOnTop = isGuest ? true : (Math.random() < 0.5);
+    const pNode = playerOnTop ? northSite : southSite;
+    const eNode = playerOnTop ? southSite : northSite;
 
-    const bMinLat = Math.min(pNode.lat, eNode.lat, lNode.lat) - 0.0009;
-    const bMaxLat = Math.max(pNode.lat, eNode.lat, lNode.lat) + 0.0009;
-    const bMinLng = Math.min(pNode.lng, eNode.lng, lNode.lng) - 0.0011;
-    const bMaxLng = Math.max(pNode.lng, eNode.lng, lNode.lng) + 0.0011;
+    const bMinLat = Math.min(pNode.lat, eNode.lat, lNode.lat) - 0.0010;
+    const bMaxLat = Math.max(pNode.lat, eNode.lat, lNode.lat) + 0.0010;
+    const bMinLng = Math.min(pNode.lng, eNode.lng, lNode.lng) - 0.0012;
+    const bMaxLng = Math.max(pNode.lng, eNode.lng, lNode.lng) + 0.0012;
 
     const cLat = (bMinLat + bMaxLat) / 2;
     const cLng = (bMinLng + bMaxLng) / 2;
@@ -512,8 +585,8 @@ function startBattle(region) {
       [cLng + boxHalfLng, cLat + boxHalfLat]
     ];
     map.setMaxBounds([
-      [visualBounds[0][0] - 0.0032, visualBounds[0][1] - 0.0024],
-      [visualBounds[1][0] + 0.0032, visualBounds[1][1] + 0.0020]
+      [visualBounds[0][0] - 0.0036, visualBounds[0][1] - 0.0028],
+      [visualBounds[1][0] + 0.0036, visualBounds[1][1] + 0.0024]
     ]);
 
     const pBase = { team: 'player', nodeId: pNode.id, lat: pNode.lat, lng: pNode.lng, hp: 850, maxHp: 850 };
@@ -550,6 +623,7 @@ function startBattle(region) {
       airstrikeCd: 0,
       enemyAirstrikeCd: 0,
       turretArmed: false,
+      guestSyncedBaseCam: false,
       lastPBaseHp: pBase.hp,
       baseDangerTimer: 0,
       lastBaseWarnToast: 0,
@@ -577,16 +651,16 @@ function startBattle(region) {
     updateGuideText(false);
     updateBattleHUD();
 
+    const posLabel = playerOnTop ? '위쪽(북)' : '아래쪽(남)';
     if (isPvp) {
-      const roleTxt = isGuest ? '도전자(북동)' : '방장(남서)';
+      const roleTxt = isGuest ? '도전자' : `방장·${posLabel}`;
       showBattleToast(`🔥 1:1 실시간 대결! vs ${mpState.opponentName} [${roleTxt}]`, 'red');
     } else if (bonus.count > 0) {
-      showBattleToast(`🤖 AI 수비대 대결 · 보너스 ⚡+${bonus.energy} · ❤️+${bonus.hpPct}%`, 'blue');
+      showBattleToast(`🤖 AI 대결 (${posLabel} 진영) · 보너스 ⚡+${bonus.energy} · ❤️+${bonus.hpPct}%`, 'blue');
     } else {
-      showBattleToast(`⚔️ ${region.shortName} 전장 입장 (🤖 AI 수비대)`, 'yellow');
+      showBattleToast(`⚔️ ${region.shortName} 전장 입장 · 아군 진영: ${posLabel}`, 'yellow');
     }
 
-    // 전투 기본 시점을 2.5D 쿼터뷰(46°)로 자동 전환
     const defaultPitch = (typeof BATTLE_DEFAULT_PITCH === 'number') ? BATTLE_DEFAULT_PITCH : 46;
     is3DView = true;
     const btn3D = document.getElementById('btn3D');
@@ -596,7 +670,7 @@ function startBattle(region) {
     }
     map.easeTo({
       center: [pBase.lng * 0.65 + lNode.lng * 0.35, pBase.lat * 0.65 + lNode.lat * 0.35],
-      zoom: 15.8, pitch: defaultPitch,
+      zoom: 15.6, pitch: defaultPitch,
       padding: { top: 56, bottom: 90, left: 40, right: 40 },
       duration: 750
     });
@@ -607,7 +681,8 @@ function startBattle(region) {
     battleLoop();
   });
 
-  map.jumpTo({ center: [region.lng, region.lat], zoom: 15.8, pitch: 0 });
+  // 넓은 범위의 도로망을 안정적으로 추출하기 위해 zoom 15.0으로 초기 로드
+  map.jumpTo({ center: [region.lng, region.lat], zoom: 15.0, pitch: 0 });
 }
 
 function createUnit(team, kind, lat, lng, nodeId) {
@@ -618,13 +693,18 @@ function createUnit(team, kind, lat, lng, nodeId) {
   const defMult = upgObj ? (1 + upgObj.def * 0.15) : 1;
   const finalHp = Math.round(s.hp * bonusMult * defMult);
 
+  const aimTarget = (team === 'player') ? battleState?.eBase : battleState?.pBase;
+  const initAngle = aimTarget
+    ? Math.atan2(-(aimTarget.lat - lat), (aimTarget.lng - lng) * 0.82)
+    : (team === 'player' ? -Math.PI / 4 : (3 * Math.PI) / 4);
+
   const u = {
     id: nextUnitId++, team, kind, type: s.type,
     lat: lat + (Math.random() - 0.5) * 0.00008,
     lng: lng + (Math.random() - 0.5) * 0.00010,
     nodeId, path: [], attackTargetId: null, lastChaseNodeId: null, forceMove: false,
     moveOrderId: null, moveOrderDest: null,
-    angle: team === 'player' ? -Math.PI / 4 : (3 * Math.PI) / 4,
+    angle: initAngle,
     moving: false, settledFrames: 0, fireFlash: 0,
     hp: finalHp, maxHp: finalHp,
     dmg: s.dmg, range: s.range, speed: s.speed, radius: s.radius,
@@ -646,6 +726,7 @@ function getPairMinSep(a, b) {
   return (aR + bR) * 0.0000125;
 }
 
+// 목적지까지 직선 최단 거리 이동 (전투기는 고층 건물 회피 최단 항로)
 function setUnitRoadTarget(u, destLat, destLng) {
   if (u.type === 'air') {
     u.path = buildAirPathAvoidingBuildings(u.lat, u.lng, destLat, destLng, battleState.tallBuildings);
@@ -682,6 +763,7 @@ function assignFormationTargets(groupUnits, destLat, destLng, spacingLat) {
 function assignGroupRoadTarget(units, destLat, destLng) {
   if (!Array.isArray(units) || units.length === 0) return;
 
+  // 함께 명령받은 유닛들은 같은 그룹 ID와 클릭된 정확한 목적지 좌표를 공유 (단일 점선 표시용)
   const orderId = nextMoveOrderId++;
   const sharedDest = { lat: destLat, lng: destLng };
   units.forEach(u => {
@@ -689,6 +771,7 @@ function assignGroupRoadTarget(units, destLat, destLng) {
     u.moveOrderDest = sharedDest;
   });
 
+  // 지상(보병+탱크)과 공중(전투기)을 별도 대형으로 배치해 같은 층끼리만 간격 유지
   const groundUnits = units.filter(u => u.type !== 'air');
   const airUnits = units.filter(u => u.type === 'air');
 
@@ -712,6 +795,7 @@ function separateOverlappingUnits(st) {
       for (let j = i + 1; j < stoppedUnits.length; j++) {
         const b = stoppedUnits[j];
 
+        // 공중(전투기)과 지상(보병·탱크)은 정지 상태에서도 겹침 허용
         if (a.type !== b.type) continue;
 
         const minSep = getPairMinSep(a, b);
@@ -733,6 +817,7 @@ function separateOverlappingUnits(st) {
           const overlap = minSep - dist;
           const step = Math.min(overlap * 0.35, 0.000022);
 
+          // 이미 정지해 있던 유닛은 밀리지 않고, 방금 멈춘 유닛만 비켜서도록 가중치 부여
           const aSettled = (a.settledFrames || 0) > 15;
           const bSettled = (b.settledFrames || 0) > 15;
           let wA = 0.5, wB = 0.5;
@@ -761,6 +846,7 @@ function separateOverlappingUnits(st) {
   }
 }
 
+// 상단 아군 vs 적군 승세(유리함) 막대 그래프 갱신 (양 끝 아군/적군 표시)
 function updateLossGraph(st) {
   const pBar = document.getElementById('pLossBar');
   const eBar = document.getElementById('eLossBar');
@@ -794,7 +880,7 @@ function updateLossGraph(st) {
   eBar.style.width = `${ePct}%`;
 
   if (pLabel) pLabel.innerHTML = `🔵 아군 <b>${pPct}%</b>`;
-  if (eLabel) eLabel.innerHTML = `🔴 적군 <b>${ePct}%</b>`;
+  if (eLabel) eLabel.innerHTML = `<b>${ePct}%</b> 적군 🔴`;
 }
 
 function updateBattleHUD() {
@@ -992,6 +1078,7 @@ function battleLoop() {
         t.cd = t.maxCd; t.fireFlash = 18;
         if (isPointInVision(t.lat, t.lng)) playSfx('turret_fire');
 
+        // M60 대형 기관총 5발 연사 ("과-과-과-과-꽝!") — 쌍열 총구에서 큰 탄두가 순차 비행
         const burstDelays = [0, 4, 8, 12, 17];
         burstDelays.forEach((delay, b) => {
           const isFinisher = (b === burstDelays.length - 1);
@@ -1118,6 +1205,7 @@ function battleLoop() {
       const wp = u.path[0];
       const dist = getDist(u.lat, u.lng, wp.lat, wp.lng);
 
+      // 최종 목적지에 같은 층 아군이 이미 정지해 있으면 바로 옆에서 깔끔하게 정지
       let blockedAtGoal = false;
       if (u.path.length === 1 && u.attackTargetId === null && dist < 0.00045) {
         for (const other of st.units) {
@@ -1142,7 +1230,7 @@ function battleLoop() {
           u.moveOrderId = null;
           u.moveOrderDest = null;
         } else {
-          u.moving = true;
+          u.moving = true; // 경유지 전환 중에도 계속 이동 상태 유지 (겹침 허용)
         }
       } else {
         const dLat = wp.lat - u.lat, dLng = wp.lng - u.lng;
@@ -1297,6 +1385,7 @@ function playPromotionSequence(prevRank, newRank) {
   document.getElementById('promoRankFlow').textContent = `${prevRank.title} ➔ ${newRank.stars} ${newRank.title}`;
   document.getElementById('promoNewRankBadge').textContent = `${newRank.stars} ${newRank.title}`;
 
+  // 카드 앞면(이전 계급) / 뒷면(새 계급) 이미지 세팅
   setPromoFaceImage(
     document.getElementById('promoPrevImg'),
     document.getElementById('promoPrevFallback'),
@@ -1310,6 +1399,7 @@ function playPromotionSequence(prevRank, newRank) {
     newRank.stars
   );
 
+  // 별 계급장 슬롯 생성
   const starWrap = document.getElementById('promoStarsStamp');
   const starCount = Math.max(1, Math.min(4, newRank.tier));
   if (starWrap) {
@@ -1322,10 +1412,12 @@ function playPromotionSequence(prevRank, newRank) {
     }
   }
 
+  // 1단계: 팡파레 + 폭죽 + 진동
   playSfx('promotion');
   spawnPromoConfetti();
   triggerPromoVibrate([40, 40, 80]);
 
+  // 2단계(0.55초): 3D 카드 뒤집기 변신 + 황금 섬광 + 회전 후광
   promoTimers.push(setTimeout(() => {
     const card = document.getElementById('promoCardInner');
     const halo = document.getElementById('promoHalo');
@@ -1340,6 +1432,7 @@ function playPromotionSequence(prevRank, newRank) {
     triggerPromoVibrate(55);
   }, 550));
 
+  // 3단계(1.05초~): 별 계급장 하나씩 "쾅! 쾅!" 낙인 + 팝업 흔들림
   const stars = starWrap ? starWrap.querySelectorAll('.promo-star-unit') : [];
   stars.forEach((starEl, idx) => {
     promoTimers.push(setTimeout(() => {
@@ -1357,6 +1450,7 @@ function playPromotionSequence(prevRank, newRank) {
   });
 }
 
+// 개발/테스트용 진급 연출 미리보기 (콘솔에서 previewPromotion(0, 1) 또는 previewPromotion(3, 4) 실행)
 function previewPromotion(fromTier = 0, toTier = 1) {
   const tierCounts = [0, 1, 3, 6, 10];
   const prevRank = (typeof getRankInfo === 'function')
@@ -1522,6 +1616,7 @@ function closeResultAndReturn(delayRoomRemove = false) {
   updateProfileUI();
   renderLobbyRegions();
 
+  // 4단계: 로비 복귀 후 상단 계급 배지 3초간 황금빛 반짝임
   if (pendingPromotionGlow) {
     pendingPromotionGlow = false;
     const rankEl = document.getElementById('rankBadge');
