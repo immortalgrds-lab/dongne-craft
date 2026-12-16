@@ -1,5 +1,5 @@
 // =========================================================
-// 벡터맵 초기화, 2.5D 기본 각도·원근 스케일·히트박스 보정, 광역 밀착 확대 + 동네 이름표 겹침 방지, 사령관 브리핑
+// 벡터맵 초기화, 2.5D 원근 스케일 + 사령부 50% 히트박스 보정 + 광역단체 자동 밀착 확대 + 사령관 브리핑
 // =========================================================
 
 const KOREA_BOUNDS = [
@@ -32,7 +32,7 @@ let filterActive = false;
 let mode = 'lobby';
 let selectedProvince = null;
 let currentRegion = null;
-let is3DView = true;
+let is3DView = false;
 
 let battleState = null;
 let battleLoopId = null;
@@ -102,19 +102,17 @@ function getUnitHitDist(u, clickX, clickY) {
   const s = getZoomScale() * getPerspectiveScale(pt.y);
   const { tilt } = get3DParams();
   const offY = getUnitVisualOffsetY(u, s, tilt);
-  if (u.kind === 'fighter' && tilt > 0.15) {
-    return Math.hypot(pt.x - clickX, (pt.y + offY) - clickY);
-  }
   const dGround = Math.hypot(pt.x - clickX, pt.y - clickY);
   const dVisual = Math.hypot(pt.x - clickX, (pt.y + offY) - clickY);
   return Math.min(dGround, dVisual);
 }
 
+// 사령부 50% 축소 크기에 맞춘 입체 클릭 거리 판정
 function getBaseHitDist(b, clickX, clickY) {
   const pt = project(b.lat, b.lng);
   const s = getZoomScale() * getPerspectiveScale(pt.y);
   const { tilt } = get3DParams();
-  const offY = -20 * tilt * s;
+  const offY = -10 * tilt * s;
   const dGround = Math.hypot(pt.x - clickX, pt.y - clickY);
   const dVisual = Math.hypot(pt.x - clickX, (pt.y + offY) - clickY);
   return Math.min(dGround, dVisual);
@@ -215,7 +213,11 @@ function spreadOverlappingRegionTags() {
 
   const items = tags.map((el, idx) => {
     const r = el.getBoundingClientRect();
-    return { el, idx, x: r.left, y: r.top, w: r.width, h: r.height, dx: 0, dy: 0 };
+    return {
+      el, idx,
+      x: r.left, y: r.top, w: r.width, h: r.height,
+      dx: 0, dy: 0
+    };
   }).filter(it => it.w > 0 && it.h > 0);
 
   if (items.length < 2) return;
@@ -327,7 +329,7 @@ function centerBattle() {
     const targetLat = battleState ? battleState.landmark.lat : currentRegion.lat;
     map.flyTo({
       center: [targetLng, targetLat],
-      zoom: 15.8,
+      zoom: 15.2,
       pitch: is3DView ? BATTLE_DEFAULT_PITCH : 0,
       duration: 400
     });
