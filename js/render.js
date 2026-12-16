@@ -1,5 +1,5 @@
 // =========================================================
-// 와이드 뷰포트 2.5D 캔버스 (전투기 공중 점선 선택원/사각점선 + 도로 단일 경로 표시 + 원근 스케일 + 2.5D 청사 & 깃발)
+// 와이드 뷰포트 2.5D 캔버스 (사령부 50% 축소 · 반투명 랜드마크 청사 · 랜드마크 안내글 유닛 아래 레이어 분리 · 전투기 공중 점선 선택)
 // =========================================================
 
 const viewportEl = document.getElementById('gameViewport');
@@ -74,7 +74,7 @@ function drawLabelPill(text, x, y, fillColor = '#f8fafc', borderColor = 'rgba(14
   ctx.quadraticCurveTo(rx, ry, rx + r, ry);
   ctx.closePath();
 
-  ctx.fillStyle = 'rgba(9, 14, 26, 0.84)';
+  ctx.fillStyle = 'rgba(9, 14, 26, 0.76)';
   ctx.fill();
   ctx.strokeStyle = borderColor;
   ctx.lineWidth = 1.2;
@@ -288,7 +288,48 @@ function drawLandmarkZone(lm, pt, scale, squashY) {
   ctx.restore();
 }
 
-// 2.5D 랜드마크 청사 건물 + 점령 진행도에 따라 올라가는 깃발
+// 랜드마크 점령 안내글 (유닛보다 먼저 바닥 레이어에 그려져 모든 유닛이 항상 안내글 위로 표시됨)
+function drawLandmarkLabel(lm, pt, scale, tilt) {
+  const isPlayer = lm.owner === 'player';
+  const isEnemy = lm.owner === 'enemy';
+  const accent = isPlayer ? '#38bdf8' : (isEnemy ? '#ef4444' : '#facc15');
+
+  const plinthH = 5 * tilt;
+  const hallH = 19 * tilt;
+  const poleH = 22 * tilt + 6;
+  const poleTopY = -plinthH - hallH - poleH;
+
+  const lmName = lm.name || '랜드마크';
+  let lmLabel = `🏛️ ${lmName} (자원 ×2)`;
+  let textColor = '#f8fafc';
+  if (lm.contested) {
+    textColor = '#fde047';
+    lmLabel = `🏛️ ${lmName} 교전 중`;
+  } else if (isPlayer) {
+    textColor = '#7dd3fc';
+    lmLabel = `🏛️ ${lmName} 아군 점령! (×2⚡)`;
+  } else if (isEnemy) {
+    textColor = '#fca5a5';
+    lmLabel = `🏛️ ${lmName} 적군 점령!`;
+  } else if (lm.empty && Math.abs(lm.progress) > 1) {
+    textColor = '#cbd5e1';
+    lmLabel = `🏛️ ${lmName} 해제 중 ${Math.floor(Math.abs(lm.progress))}%`;
+  } else if (lm.progress > 1) {
+    textColor = '#7dd3fc';
+    lmLabel = `🏛️ ${lmName} 점령 중 ${Math.floor(lm.progress)}%`;
+  } else if (lm.progress < -1) {
+    textColor = '#fca5a5';
+    lmLabel = `🏛️ ${lmName} 적 점령 중 ${Math.floor(-lm.progress)}%`;
+  }
+
+  ctx.save();
+  ctx.translate(pt.x, pt.y);
+  ctx.scale(scale, scale);
+  drawLabelPill(lmLabel, 0, poleTopY - 12, textColor, accent, 11.5);
+  ctx.restore();
+}
+
+// 2.5D 반투명 랜드마크 청사 건물 + 점령 진행도에 따라 올라가는 깃발
 function drawLandmarkBuilding(lm, pt, frame, scale, tilt, squashY) {
   const isPlayer = lm.owner === 'player';
   const isEnemy = lm.owner === 'enemy';
@@ -305,8 +346,9 @@ function drawLandmarkBuilding(lm, pt, frame, scale, tilt, squashY) {
   ctx.save();
   ctx.translate(pt.x, pt.y);
   ctx.scale(scale, scale);
+  ctx.globalAlpha = 0.50; // 반투명 랜드마크 건물
 
-  drawGroundShadow(26, 22, tilt, squashY, 7, 5, 0.38);
+  drawGroundShadow(26, 22, tilt, squashY, 7, 5, 0.34);
 
   const pW = 20, pD = 15 * squashY;
   if (plinthH > 0.5) {
@@ -412,30 +454,6 @@ function drawLandmarkBuilding(lm, pt, frame, scale, tilt, squashY) {
   ctx.strokeStyle = '#0f172a';
   ctx.lineWidth = 0.8;
   ctx.stroke();
-
-  const lmName = lm.name || '랜드마크';
-  let lmLabel = `🏛️ ${lmName} (자원 ×2)`;
-  let textColor = '#f8fafc';
-  if (lm.contested) {
-    textColor = '#fde047';
-    lmLabel = `🏛️ ${lmName} 교전 중`;
-  } else if (isPlayer) {
-    textColor = '#7dd3fc';
-    lmLabel = `🏛️ ${lmName} 아군 점령! (×2⚡)`;
-  } else if (isEnemy) {
-    textColor = '#fca5a5';
-    lmLabel = `🏛️ ${lmName} 적군 점령!`;
-  } else if (lm.empty && Math.abs(lm.progress) > 1) {
-    textColor = '#cbd5e1';
-    lmLabel = `🏛️ ${lmName} 해제 중 ${Math.floor(Math.abs(lm.progress))}%`;
-  } else if (lm.progress > 1) {
-    textColor = '#7dd3fc';
-    lmLabel = `🏛️ ${lmName} 점령 중 ${Math.floor(lm.progress)}%`;
-  } else if (lm.progress < -1) {
-    textColor = '#fca5a5';
-    lmLabel = `🏛️ ${lmName} 적 점령 중 ${Math.floor(-lm.progress)}%`;
-  }
-  drawLabelPill(lmLabel, 0, poleTopY - 12, textColor, accent, 11.5);
 
   ctx.restore();
 }
@@ -586,7 +604,7 @@ function drawTurretShape(t, pt, frame, scale, tilt, squashY) {
   ctx.restore();
 }
 
-// 대형 2단 2.5D 장갑 사령부 기지 (3면 명암 + 남동쪽 대형 그림자 + 캡슐 명패)
+// 50% 축소된 2단 2.5D 장갑 사령부 기지 (건물은 절반 크기, 체력바·명패는 선명한 가독성 유지)
 function drawBaseShape(b, pt, frame, isSelected, scale, tilt, squashY) {
   const isPlayer = (b.team === 'player');
   const accent = isPlayer ? '#38bdf8' : '#ef4444';
@@ -597,10 +615,19 @@ function drawBaseShape(b, pt, frame, isSelected, scale, tilt, squashY) {
   const wallH2 = 13 * tilt;
   const taper1 = 1 - 0.12 * tilt;
   const taper2 = 0.62;
+  const py = 37 * squashY;
+  const roof1Y = -padH - wallH1;
+  const roof2Y = roof1Y - wallH2;
+  const domeY = roof2Y - 4 * tilt;
+  const radarY = domeY - 10 * tilt;
 
   ctx.save();
   ctx.translate(pt.x, pt.y);
   ctx.scale(scale, scale);
+
+  // 사령부 건물 본체 50% 축소 렌더링
+  ctx.save();
+  ctx.scale(0.5, 0.5);
 
   if (isPlayer) {
     ctx.save();
@@ -610,7 +637,7 @@ function drawBaseShape(b, pt, frame, isSelected, scale, tilt, squashY) {
       ctx.arc(0, 0, 56, 0, Math.PI * 2);
       ctx.setLineDash([6, 4]);
       ctx.strokeStyle = '#facc15';
-      ctx.lineWidth = 3.4;
+      ctx.lineWidth = 3.8;
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.fillStyle = 'rgba(250, 204, 21, 0.18)';
@@ -618,7 +645,7 @@ function drawBaseShape(b, pt, frame, isSelected, scale, tilt, squashY) {
     } else {
       ctx.strokeStyle = 'rgba(56, 189, 248, 0.92)';
       ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = 2.6;
       ctx.setLineDash([6, 4]);
       ctx.strokeRect(-46, -46, 92, 92);
       ctx.fillRect(-46, -46, 92, 92);
@@ -629,7 +656,6 @@ function drawBaseShape(b, pt, frame, isSelected, scale, tilt, squashY) {
 
   drawGroundShadow(46 + 8 * tilt, 42 + 6 * tilt, tilt, squashY, 10 + 8 * tilt, 8 + 5 * tilt, 0.45);
 
-  const py = 37 * squashY;
   if (padH > 0.5) {
     const padWallGrad = ctx.createLinearGradient(-37, py - padH, 37, py);
     padWallGrad.addColorStop(0, '#475569');
@@ -750,7 +776,6 @@ function drawBaseShape(b, pt, frame, isSelected, scale, tilt, squashY) {
   ctx.fill();
   ctx.stroke();
 
-  const roof1Y = -padH - wallH1;
   ctx.save();
   ctx.translate(0, roof1Y);
   ctx.scale(taper1, taper1 * squashY);
@@ -787,8 +812,6 @@ function drawBaseShape(b, pt, frame, isSelected, scale, tilt, squashY) {
   drawHeavyTurret(-28, 28);
   drawHeavyTurret(28, 28);
 
-  const roof2Y = roof1Y - wallH2;
-  const domeY = roof2Y - 4 * tilt;
   const domeGrad = ctx.createRadialGradient(-3, domeY - 3, 1, 0, domeY, 12);
   domeGrad.addColorStop(0, accent);
   domeGrad.addColorStop(0.6, dark);
@@ -801,7 +824,6 @@ function drawBaseShape(b, pt, frame, isSelected, scale, tilt, squashY) {
   ctx.lineWidth = 1.2;
   ctx.stroke();
 
-  const radarY = domeY - 10 * tilt;
   if (tilt > 0.1) {
     ctx.strokeStyle = '#cbd5e1';
     ctx.lineWidth = 2.6;
@@ -828,19 +850,23 @@ function drawBaseShape(b, pt, frame, isSelected, scale, tilt, squashY) {
   ctx.arc(0, radarY, 3, 0, Math.PI * 2);
   ctx.fill();
 
+  ctx.restore(); // 50% 축소 종료
+
+  // 체력바 & 사령부 명패 (축소된 건물 크기에 맞춰 깔끔하고 선명하게 표시)
   const ratio = Math.max(0, b.hp / b.maxHp);
+  const barY = radarY * 0.5 - 11;
   ctx.fillStyle = '#0f172a';
-  ctx.fillRect(-32, radarY - 19, 64, 7);
+  ctx.fillRect(-19, barY, 38, 5.5);
   ctx.fillStyle = isPlayer ? '#22c55e' : '#ef4444';
-  ctx.fillRect(-31, radarY - 18, 62 * ratio, 5);
+  ctx.fillRect(-18.2, barY + 0.8, 36.4 * ratio, 3.9);
 
   drawLabelPill(
     isPlayer ? '아군 사령부' : '적군 사령부',
     0,
-    py + 15,
+    py * 0.5 + 11,
     isPlayer ? '#bae6fd' : '#fecaca',
     accent,
-    11.5
+    10.5
   );
 
   ctx.restore();
@@ -864,10 +890,8 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
   ctx.translate(pt.x, pt.y);
   ctx.scale(unitScale, unitScale);
 
-  // 전투기는 3D 시점에서 바닥이 아니라 공중 전투기 높이에 점선 선택원/사각점선과 정예 오라를 배치
   const ringOffsetY = (u.kind === 'fighter') ? -flyHeight : 0;
 
-  // 3D 전투기 지상 위치 기준점 (그림자·고도선 먼저 표시)
   if (u.kind === 'fighter') {
     if (tilt > 0.15) {
       ctx.save();
@@ -888,7 +912,6 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
       ctx.restore();
     }
 
-    // 남동쪽 공중 투영 그림자
     ctx.save();
     ctx.scale(1, squashY);
     ctx.translate(10 + 9 * tilt, 10 + 7 * tilt);
@@ -932,7 +955,6 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
     ctx.restore();
   }
 
-  // 아군 유닛: 선택 시 정지된 노란색 원 점선 / 미선택 시 정지된 사각 점선 (전투기는 공중 높이에 위치)
   ctx.save();
   ctx.translate(0, ringOffsetY);
   ctx.scale(1, squashY);
@@ -1507,10 +1529,11 @@ function drawBattle() {
     if (u.team === 'player' && u.attackTargetId !== null) targetedIds.add(u.attackTargetId);
   });
 
-  // 2. 바닥 레이어: 랜드마크 점령 구역 + 집결지 + 그룹 이동 단일 경로 점선
+  // 2. 바닥 레이어: 랜드마크 점령 구역 + 점령 안내글(모든 유닛 아래에 배치) + 집결지 + 그룹 이동 단일 경로 점선
   const lmPt = project(st.landmark.lat, st.landmark.lng);
   const lmScale = s * getSafePerspective(lmPt.y);
   drawLandmarkZone(st.landmark, lmPt, lmScale, squashY);
+  drawLandmarkLabel(st.landmark, lmPt, lmScale, tilt);
 
   if (st.baseSelected && st.rallyPoint) {
     const p1 = project(st.pBase.lat, st.pBase.lng);
@@ -1572,7 +1595,6 @@ function drawBattle() {
         ctx.lineTo(p.x, p.y);
       }
     } else if (!grp.allAir) {
-      // 지상 부대는 부대 중심에 가장 가까운 지상 유닛의 도로 경로를 대표 단일 점선으로 표시
       const groundMembers = grp.units.filter(u => u.type !== 'air' && u.path.length > 0);
       let sumLat = 0, sumLng = 0;
       for (const u of groundMembers) { sumLat += u.lat; sumLng += u.lng; }
@@ -1622,7 +1644,7 @@ function drawBattle() {
     }
   });
 
-  // 3. 2.5D 지상 입체 오브젝트(사령부 · 랜드마크 청사 · 포탑 · 보병 · 전차) 화면 Y축 원근 정렬
+  // 3. 2.5D 지상 입체 오브젝트(사령부 · 반투명 랜드마크 청사 · 포탑 · 보병 · 전차) 화면 Y축 원근 정렬
   const groundRenderables = [];
   const airRenderables = [];
 
@@ -1639,7 +1661,7 @@ function drawBattle() {
       sortY: pt.y,
       draw: () => {
         if (b.team === 'enemy' && targetedIds.has('enemyBase')) {
-          drawTargetReticle(pt, 44, st.frame, ps, squashY);
+          drawTargetReticle(pt, 22, st.frame, ps, squashY);
         }
         drawBaseShape(b, pt, st.frame, b.team === 'player' && st.baseSelected, ps, tilt, squashY);
       }
