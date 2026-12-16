@@ -1,5 +1,5 @@
 // =========================================================
-// PC 마우스 + 모바일 양손 동시 터치 조작 (2.5D 원근감 선택/공격 보정 + 포탑 단독 선택 불가·적 포탑 공격 + 프레임 동기화 맵 이동)
+// PC 마우스 + 모바일 양손 동시 터치 조작 (전투기 공중 직접 선택·타겟 + 이동 중 자동 교전 + 포탑 단독 선택 불가 + 프레임 동기화 맵 이동)
 // =========================================================
 
 const mapEl = document.getElementById('map');
@@ -52,6 +52,7 @@ function isBattleMapGliding() {
   return Math.abs(panInertia.vx) > 0.35 || Math.abs(panInertia.vy) > 0.35;
 }
 
+// battleLoop에서 drawBattle() 직전에 호출해 지도와 유닛 캔버스를 정확히 같은 프레임에 이동
 function applyBattleMapPan() {
   if (mode !== 'battle' || !battleState) return;
 
@@ -83,14 +84,33 @@ function getUnitSizeMult(kind) {
   return 1.0;
 }
 
-function getSafePScale(screenY) {
-  return (typeof getPerspectiveScale === 'function') ? getPerspectiveScale(screenY) : 1.0;
+// 3D 시점 포함 유닛 선택 기준 중심 좌표 (전투기는 공중 기체 중심, 지상 유닛은 바닥 중심)
+function getUnitSelectionCenter(u) {
+  const pt = project(u.lat, u.lng);
+  const pScale = (typeof getPerspectiveScale === 'function') ? getPerspectiveScale(pt.y) : 1.0;
+  const s = getZoomScale() * pScale;
+  const { tilt } = get3DParams();
+  if (u.kind === 'fighter') {
+    const airOffY = -46 * tilt * (s * 0.5 * getUnitSizeMult('fighter'));
+    return { x: pt.x, y: pt.y + airOffY, s };
+  }
+  return { x: pt.x, y: pt.y, s };
+}
+
+// 적군 유닛 공격 클릭 판정 (전투기는 공중 기체 중심 기준, 지상 유닛은 바닥/몸체 기준)
+function getEnemyUnitHitDist(u, clickX, clickY) {
+  if (u.kind === 'fighter') {
+    const c = getUnitSelectionCenter(u);
+    return Math.hypot(c.x - clickX, c.y - clickY);
+  }
+  return getUnitHitDist(u, clickX, clickY);
 }
 
 // 적군 포탑 공격 클릭 판정 (2.5D 원근감 + 3D 높이 반영)
 function getTurretHitDist(t, clickX, clickY) {
   const pt = project(t.lat, t.lng);
-  const s = getZoomScale() * getSafePScale(pt.y);
+  const pScale = (typeof getPerspectiveScale === 'function') ? getPerspectiveScale(pt.y) : 1.0;
+  const s = getZoomScale() * pScale;
   const { tilt } = get3DParams();
   const dGround = Math.hypot(pt.x - clickX, pt.y - clickY);
   const dMid = Math.hypot(pt.x - clickX, (pt.y - 16 * tilt * s) - clickY);
@@ -98,27 +118,16 @@ function getTurretHitDist(t, clickX, clickY) {
   return Math.min(dGround, dMid, dTop);
 }
 
-// 아군 유닛의 사각 점선 테두리 안쪽을 눌렀는지 정확히 판정 (2.5D 원근감 + 전투기 공중 기체 보정)
+// 아군 유닛의 사각 점선 테두리 안쪽을 눌렀는지 정확히 판정 (3D 전투기는 공중 점선 중심 기준)
 function isPointInUnitDashedBox(u, clickX, clickY) {
-  const pt = project(u.lat, u.lng);
-  const s = getZoomScale() * getSafePScale(pt.y);
-  const { tilt, squashY } = get3DParams();
-  const boxHalfX = (u.radius + 8) * s * 0.5 * getUnitSizeMult(u.kind);
+  const center = getUnitSelectionCenter(u);
+  const { squashY } = get3DParams();
+  const boxHalfX = (u.radius + 9) * center.s * 0.5 * getUnitSizeMult(u.kind);
   const boxHalfY = boxHalfX * squashY;
-
-  if (Math.abs(clickX - pt.x) <= boxHalfX && Math.abs(clickY - pt.y) <= boxHalfY) {
-    return true;
-  }
-
-  // 2.5D 시점에서 공중에 떠 있는 전투기 기체를 직접 터치한 경우에도 선택 허용
-  if (u.kind === 'fighter' && tilt > 0.15) {
-    const offY = getUnitVisualOffsetY(u, s, tilt);
-    return (
-      Math.abs(clickX - pt.x) <= boxHalfX * 0.85 &&
-      Math.abs(clickY - (pt.y + offY)) <= boxHalfY * 0.85
-    );
-  }
-  return false;
+  return (
+    Math.abs(clickX - center.x) <= boxHalfX &&
+    Math.abs(clickY - center.y) <= boxHalfY
+  );
 }
 
 function playUnitSelectSfx(unitIds) {
@@ -165,6 +174,7 @@ function syncRosterButtonStates() {
     if (btn) btn.classList.toggle('selected', activeRosterGroup === g);
   });
 
+  // '선택' 버튼: 유닛이나 본진이 선택되어 있으면 빨간불 ON, 아니면 OFF
   const hasSelection = !!(battleState && (battleState.selectedUnitIds.length > 0 || battleState.baseSelected));
   const indBtn = document.getElementById('btnFloatingClear');
   if (indBtn) {
@@ -174,6 +184,7 @@ function syncRosterButtonStates() {
   }
 }
 
+// '선택' 버튼 클릭 시: 선택된 유닛/본진 모두 해제하고 빨간불 끔
 function activateIndividualSelect() {
   if (!battleState || battleState.ended) return;
   battleState.baseSelected = false;
@@ -251,41 +262,37 @@ function updateCursor(pt) {
 
   const hasUnitsSelected = battleState.selectedUnitIds.length > 0;
   const s = getZoomScale();
+  const enemyHitR = Math.max(16, 18 * s);
+  const turretHitR = Math.max(18, 20 * s);
+  const baseHitR = Math.max(40, 48 * s);
 
   if (lastMousePt) {
-    const pBasePt = project(battleState.pBase.lat, battleState.pBase.lng);
-    const pBaseHitR = Math.max(40, 48 * s * getSafePScale(pBasePt.y));
-    if (getBaseHitDist(battleState.pBase, lastMousePt.x, lastMousePt.y) <= pBaseHitR) {
+    if (getBaseHitDist(battleState.pBase, lastMousePt.x, lastMousePt.y) <= baseHitR) {
       setMapCursor('cursor-select');
       return;
     }
     if (hasUnitsSelected) {
       for (const u of battleState.units) {
         if (u.team !== 'enemy' || !isPointInVision(u.lat, u.lng)) continue;
-        const uPt = project(u.lat, u.lng);
-        const enemyHitR = Math.max(16, 18 * s * getSafePScale(uPt.y)) * getUnitSizeMult(u.kind);
-        if (getUnitHitDist(u, lastMousePt.x, lastMousePt.y) <= enemyHitR) {
+        const center = getUnitSelectionCenter(u);
+        const hitR = Math.max(16, 18 * center.s) * getUnitSizeMult(u.kind);
+        if (getEnemyUnitHitDist(u, lastMousePt.x, lastMousePt.y) <= hitR) {
           hoveredUnitId = u.id;
           setMapCursor('cursor-attack');
           return;
         }
       }
+      // 유닛 선택 상태에서만 시야 내 적군 포탑 공격 커서 표시
       for (const t of battleState.turrets) {
         if (t.team !== 'enemy' || t.hp <= 0 || !isPointInVision(t.lat, t.lng)) continue;
-        const tPt = project(t.lat, t.lng);
-        const turretHitR = Math.max(18, 20 * s * getSafePScale(tPt.y));
         if (getTurretHitDist(t, lastMousePt.x, lastMousePt.y) <= turretHitR) {
           setMapCursor('cursor-attack');
           return;
         }
       }
-      if (battleState.eBase.discovered) {
-        const eBasePt = project(battleState.eBase.lat, battleState.eBase.lng);
-        const eBaseHitR = Math.max(40, 48 * s * getSafePScale(eBasePt.y));
-        if (getBaseHitDist(battleState.eBase, lastMousePt.x, lastMousePt.y) <= eBaseHitR) {
-          setMapCursor('cursor-attack');
-          return;
-        }
+      if (battleState.eBase.discovered && getBaseHitDist(battleState.eBase, lastMousePt.x, lastMousePt.y) <= baseHitR) {
+        setMapCursor('cursor-attack');
+        return;
       }
     }
     let bestPlayer = null;
@@ -293,8 +300,8 @@ function updateCursor(pt) {
     for (const u of battleState.units) {
       if (u.team !== 'player') continue;
       if (isPointInUnitDashedBox(u, lastMousePt.x, lastMousePt.y)) {
-        const ptU = project(u.lat, u.lng);
-        const d = Math.hypot(lastMousePt.x - ptU.x, lastMousePt.y - ptU.y);
+        const center = getUnitSelectionCenter(u);
+        const d = Math.hypot(lastMousePt.x - center.x, lastMousePt.y - center.y);
         if (d < bestDist) { bestDist = d; bestPlayer = u; }
       }
     }
@@ -333,9 +340,9 @@ function updateGuideText(showToast = true) {
       if (battleState.selectedUnitIds.length === 1) {
         const u = battleState.units.find(x => x.id === battleState.selectedUnitIds[0]);
         const label = u ? UNIT_SPECS[u.kind].name : '1기';
-        showBattleToast(`🎯 ${label} 선택됨 · 빈 땅: 이동 / 적·포탑: 공격`, 'yellow');
+        showBattleToast(`🎯 ${label} 선택됨 · 빈 땅: 도로 이동 / 적·포탑: 공격`, 'yellow');
       } else {
-        showBattleToast(`🎯 ${battleState.selectedUnitIds.length}기 선택됨 · 빈 땅: 이동 / 적·포탑: 공격`, 'yellow');
+        showBattleToast(`🎯 ${battleState.selectedUnitIds.length}기 선택됨 · 빈 땅: 도로 이동 / 적·포탑: 공격`, 'yellow');
       }
     }
   }
@@ -425,7 +432,8 @@ minimapCanvas.addEventListener('contextmenu', (e) => {
   if (isPvpGuest()) {
     sendGuestCommand({ type: 'MOVE', unitIds: selectedUnits.map(u => u.id), lat, lng });
   } else {
-    selectedUnits.forEach(u => { u.attackTargetId = null; u.lastChaseNodeId = null; u.forceMove = true; });
+    // 이동 중 사거리 내 적 조우 시 즉시 공격 후 최종 목적지로 이동
+    selectedUnits.forEach(u => { u.attackTargetId = null; u.lastChaseNodeId = null; u.forceMove = false; });
     assignGroupRoadTarget(selectedUnits, lat, lng);
   }
   playSfx('move');
@@ -444,11 +452,18 @@ function applyDragBoxSelection(box) {
 
   for (const u of battleState.units) {
     if (u.team !== 'player') continue;
-    const pt = project(u.lat, u.lng);
-    const offY = getUnitVisualOffsetY(u, s * getSafePScale(pt.y), tilt);
-    const inGround = (pt.x >= minX && pt.x <= maxX && pt.y >= minY && pt.y <= maxY);
-    const inVisual = (pt.x >= minX && pt.x <= maxX && (pt.y + offY) >= minY && (pt.y + offY) <= maxY);
-    if (inGround || inVisual) selected.push(u.id);
+    const center = getUnitSelectionCenter(u);
+    if (u.kind === 'fighter') {
+      if (center.x >= minX && center.x <= maxX && center.y >= minY && center.y <= maxY) {
+        selected.push(u.id);
+      }
+    } else {
+      const pt = project(u.lat, u.lng);
+      const offY = getUnitVisualOffsetY(u, center.s, tilt);
+      const inGround = (pt.x >= minX && pt.x <= maxX && pt.y >= minY && pt.y <= maxY);
+      const inVisual = (pt.x >= minX && pt.x <= maxX && (pt.y + offY) >= minY && (pt.y + offY) <= maxY);
+      if (inGround || inVisual) selected.push(u.id);
+    }
   }
 
   if (selected.length > 0) {
@@ -459,10 +474,9 @@ function applyDragBoxSelection(box) {
     playUnitSelectSfx(selected);
   } else {
     const bPt = project(battleState.pBase.lat, battleState.pBase.lng);
-    const bs = s * getSafePScale(bPt.y);
-    const bHalf = 36 * bs;
-    const bTop = bPt.y - (36 + 28 * tilt) * bs;
-    const bBot = bPt.y + 36 * bs;
+    const bHalf = 36 * s;
+    const bTop = bPt.y - (36 + 28 * tilt) * s;
+    const bBot = bPt.y + 36 * s;
     const baseOverlaps = !(maxX < bPt.x - bHalf || minX > bPt.x + bHalf || maxY < bTop || minY > bBot);
 
     if (baseOverlaps) {
@@ -596,7 +610,7 @@ mapContainer.addEventListener('touchmove', (e) => {
     const t1 = mt[0], t2 = mt[1];
     const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
     if (touchState.startDist > 10) {
-      const nextZoom = Math.max(14.8, Math.min(20, touchState.startZoom + Math.log2(dist / touchState.startDist)));
+      const nextZoom = Math.max(14.6, Math.min(20, touchState.startZoom + Math.log2(dist / touchState.startDist)));
       map.setZoom(nextZoom);
     }
     return;
@@ -651,26 +665,26 @@ mapContainer.addEventListener('touchend', (e) => {
   }
 });
 
-// 모바일 터치: 포탑 단독 선택 불가, 아군 유닛 선택 상태에서만 적 포탑 공격 가능
+// 모바일 터치: 전투기는 공중 점선 직접 선택, 포탑은 단독 선택 불가(유닛 선택 시 적 포탑 공격 가능)
 function handleMobileTap(clickPt) {
   const { lat, lng } = map.unproject([clickPt.x, clickPt.y]);
   if (battleState.turretArmed) { executeTurretBuild(lat, lng); return; }
   if (battleState.airstrikeArmed) { executeAirstrike(lat, lng); return; }
 
   const s = getZoomScale();
-  const pBasePt = project(battleState.pBase.lat, battleState.pBase.lng);
-  const baseHitR = Math.max(46, 48 * s * getSafePScale(pBasePt.y));
+  const baseHitR = Math.max(46, 48 * s);
   if (getBaseHitDist(battleState.pBase, clickPt.x, clickPt.y) <= baseHitR) {
     selectPlayerBaseImmediate();
     return;
   }
 
+  // 아군 유닛 점선 내부 터치 시에만 선택 (전투기는 공중 중심 기준 거리로 우선 판정)
   const hitUnits = [];
   for (const u of battleState.units) {
     if (u.team !== 'player') continue;
     if (isPointInUnitDashedBox(u, clickPt.x, clickPt.y)) {
-      const pt = project(u.lat, u.lng);
-      hitUnits.push({ u, pxDist: Math.hypot(clickPt.x - pt.x, clickPt.y - pt.y) });
+      const center = getUnitSelectionCenter(u);
+      hitUnits.push({ u, pxDist: Math.hypot(clickPt.x - center.x, clickPt.y - center.y) });
     }
   }
   hitUnits.sort((a, b) => a.pxDist - b.pxDist);
@@ -687,6 +701,7 @@ function handleMobileTap(clickPt) {
     return;
   }
 
+  // 유닛 또는 본진이 선택된 경우에만 이동/적·적포탑 공격/집결지 명령
   if (battleState.selectedUnitIds.length > 0 || battleState.baseSelected) {
     handleBattleRightClick(clickPt);
   }
@@ -781,6 +796,8 @@ function handleBattleRightClick(clickPt) {
 
   const { lat, lng } = map.unproject([clickPt.x, clickPt.y]);
   const s = getZoomScale();
+  const turretHitR = Math.max(18, 20 * s);
+  const baseHitR = Math.max(38, 46 * s);
 
   if (battleState.baseSelected) {
     battleState.rallyPoint = { lat, lng };
@@ -798,14 +815,15 @@ function handleBattleRightClick(clickPt) {
   );
   if (selectedUnits.length === 0) return;
 
+  // 시야 내 적군 유닛 + 적군 포탑 중 가장 가까운 공격 대상 판정 (전투기는 공중 중심 기준)
   let hitEnemyTarget = null;
   let minEnemyPx = Infinity;
 
   for (const u of battleState.units) {
     if (u.team !== 'enemy' || u.hp <= 0 || !isPointInVision(u.lat, u.lng)) continue;
-    const uPt = project(u.lat, u.lng);
-    const hitR = Math.max(16, 18 * s * getSafePScale(uPt.y)) * getUnitSizeMult(u.kind);
-    const pxDist = getUnitHitDist(u, clickPt.x, clickPt.y);
+    const center = getUnitSelectionCenter(u);
+    const hitR = Math.max(16, 18 * center.s) * getUnitSizeMult(u.kind);
+    const pxDist = getEnemyUnitHitDist(u, clickPt.x, clickPt.y);
     if (pxDist <= hitR && pxDist < minEnemyPx) {
       minEnemyPx = pxDist;
       hitEnemyTarget = u;
@@ -814,8 +832,6 @@ function handleBattleRightClick(clickPt) {
 
   for (const t of battleState.turrets) {
     if (t.team !== 'enemy' || t.hp <= 0 || !isPointInVision(t.lat, t.lng)) continue;
-    const tPt = project(t.lat, t.lng);
-    const turretHitR = Math.max(18, 20 * s * getSafePScale(tPt.y));
     const pxDist = getTurretHitDist(t, clickPt.x, clickPt.y);
     if (pxDist <= turretHitR && pxDist < minEnemyPx) {
       minEnemyPx = pxDist;
@@ -823,10 +839,8 @@ function handleBattleRightClick(clickPt) {
     }
   }
 
-  const eBasePt = project(battleState.eBase.lat, battleState.eBase.lng);
-  const eBaseHitR = Math.max(38, 46 * s * getSafePScale(eBasePt.y));
   const hitEnemyBase = !hitEnemyTarget && battleState.eBase.discovered &&
-    getBaseHitDist(battleState.eBase, clickPt.x, clickPt.y) <= eBaseHitR;
+    getBaseHitDist(battleState.eBase, clickPt.x, clickPt.y) <= baseHitR;
 
   if (hitEnemyTarget || hitEnemyBase) {
     const targetId = hitEnemyTarget ? hitEnemyTarget.id : 'enemyBase';
@@ -852,7 +866,8 @@ function handleBattleRightClick(clickPt) {
   if (isPvpGuest()) {
     sendGuestCommand({ type: 'MOVE', unitIds: selectedUnits.map(u => u.id), lat, lng });
   } else {
-    selectedUnits.forEach(u => { u.attackTargetId = null; u.lastChaseNodeId = null; u.forceMove = true; });
+    // 이동 중 사거리 내 적 조우 시 즉시 공격 후 최종 목적지로 이동
+    selectedUnits.forEach(u => { u.attackTargetId = null; u.lastChaseNodeId = null; u.forceMove = false; });
     assignGroupRoadTarget(selectedUnits, lat, lng);
   }
 
@@ -872,19 +887,19 @@ map.on('click', (e) => {
   if (battleState.airstrikeArmed) { executeAirstrike(lat, lng); return; }
 
   const s = getZoomScale();
-  const pBasePt = project(battleState.pBase.lat, battleState.pBase.lng);
-  const baseHitR = Math.max(40, 48 * s * getSafePScale(pBasePt.y));
+  const baseHitR = Math.max(40, 48 * s);
   if (getBaseHitDist(battleState.pBase, clickPt.x, clickPt.y) <= baseHitR) {
     selectPlayerBaseImmediate();
     return;
   }
 
+  // 아군 유닛 점선 내부 클릭 시에만 선택 (전투기는 공중 중심 기준, 포탑은 단독 선택 불가)
   const hitUnits = [];
   for (const u of battleState.units) {
     if (u.team !== 'player') continue;
     if (isPointInUnitDashedBox(u, clickPt.x, clickPt.y)) {
-      const pt = project(u.lat, u.lng);
-      hitUnits.push({ u, pxDist: Math.hypot(clickPt.x - pt.x, clickPt.y - pt.y) });
+      const center = getUnitSelectionCenter(u);
+      hitUnits.push({ u, pxDist: Math.hypot(clickPt.x - center.x, clickPt.y - center.y) });
     }
   }
 
@@ -901,6 +916,7 @@ map.on('click', (e) => {
     return;
   }
 
+  // 유닛 또는 본진이 선택된 경우에만 이동/적·적포탑 공격/집결지 명령
   if (battleState.selectedUnitIds.length > 0 || battleState.baseSelected) {
     handleBattleRightClick(clickPt);
   }

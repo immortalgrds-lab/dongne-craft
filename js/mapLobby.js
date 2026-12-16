@@ -102,6 +102,9 @@ function getUnitHitDist(u, clickX, clickY) {
   const s = getZoomScale() * getPerspectiveScale(pt.y);
   const { tilt } = get3DParams();
   const offY = getUnitVisualOffsetY(u, s, tilt);
+  if (u.kind === 'fighter' && tilt > 0.15) {
+    return Math.hypot(pt.x - clickX, (pt.y + offY) - clickY);
+  }
   const dGround = Math.hypot(pt.x - clickX, pt.y - clickY);
   const dVisual = Math.hypot(pt.x - clickX, (pt.y + offY) - clickY);
   return Math.min(dGround, dVisual);

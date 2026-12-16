@@ -1,5 +1,5 @@
 // =========================================================
-// 와이드 뷰포트 2.5D 캔버스 (원근 스케일 · Y축 원근 정렬 · 2.5D 청사 랜드마크 & 깃발 · 통일 남동쪽 그림자/3면 명암)
+// 와이드 뷰포트 2.5D 캔버스 (전투기 공중 점선 선택원/사각점선 + 도로 단일 경로 표시 + 원근 스케일 + 2.5D 청사 & 깃발)
 // =========================================================
 
 const viewportEl = document.getElementById('gameViewport');
@@ -306,10 +306,8 @@ function drawLandmarkBuilding(lm, pt, frame, scale, tilt, squashY) {
   ctx.translate(pt.x, pt.y);
   ctx.scale(scale, scale);
 
-  // 남동쪽 접지 그림자
   drawGroundShadow(26, 22, tilt, squashY, 7, 5, 0.38);
 
-  // 1. 석재 기단(계단)
   const pW = 20, pD = 15 * squashY;
   if (plinthH > 0.5) {
     ctx.fillStyle = '#475569';
@@ -327,7 +325,6 @@ function drawLandmarkBuilding(lm, pt, frame, scale, tilt, squashY) {
   ctx.fillStyle = '#cbd5e1';
   ctx.fillRect(-8, pD - plinthH - 3 * squashY, 16, 3 * squashY);
 
-  // 2. 청사 본관 3면 입체 외벽
   const bW = 16, bD = 11 * squashY;
   const botY = bD - plinthH;
   const topY = -bD - plinthH - hallH;
@@ -342,11 +339,9 @@ function drawLandmarkBuilding(lm, pt, frame, scale, tilt, squashY) {
     ctx.fillRect(-bW, botY - hallH, bW * 2, hallH);
     ctx.strokeRect(-bW, botY - hallH, bW * 2, hallH);
 
-    // 우측 음영
     ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
     ctx.fillRect(bW * 0.55, botY - hallH, bW * 0.45, hallH);
 
-    // 전면 기둥 4개
     ctx.fillStyle = '#f8fafc';
     ctx.strokeStyle = '#475569';
     ctx.lineWidth = 0.7;
@@ -355,14 +350,12 @@ function drawLandmarkBuilding(lm, pt, frame, scale, tilt, squashY) {
       ctx.strokeRect(cx - 1.3, botY - hallH + 2 * tilt, 2.6, hallH - 2 * tilt);
     });
 
-    // 중앙 현관 + 세력 띠
     ctx.fillStyle = '#1e293b';
     ctx.fillRect(-2.8, botY - 8 * tilt, 5.6, 8 * tilt);
     ctx.fillStyle = accent;
     ctx.fillRect(-bW, botY - hallH, bW * 2, Math.max(2, 2.4 * tilt));
   }
 
-  // 3. 청사 지붕 (밝은 상단면 + 좌상단 림 하이라이트)
   const roofGrad = ctx.createLinearGradient(-bW, topY, bW, topY + bD * 2);
   roofGrad.addColorStop(0, '#f8fafc');
   roofGrad.addColorStop(0.55, '#cbd5e1');
@@ -381,7 +374,6 @@ function drawLandmarkBuilding(lm, pt, frame, scale, tilt, squashY) {
   ctx.lineTo(bW, topY + 1);
   ctx.stroke();
 
-  // 지붕 중앙 세력 심볼 돔
   const roofCenterY = domeBaseY;
   ctx.beginPath();
   ctx.ellipse(0, roofCenterY, 6.5, 6.5 * squashY, 0, 0, Math.PI * 2);
@@ -391,7 +383,6 @@ function drawLandmarkBuilding(lm, pt, frame, scale, tilt, squashY) {
   ctx.lineWidth = 1.0;
   ctx.stroke();
 
-  // 4. 국기 게양대 + 점령 진행도에 따라 올라가는 펄럭이는 깃발
   const poleTopY = roofCenterY - poleH;
   ctx.strokeStyle = '#e2e8f0';
   ctx.lineWidth = 2.0;
@@ -422,7 +413,6 @@ function drawLandmarkBuilding(lm, pt, frame, scale, tilt, squashY) {
   ctx.lineWidth = 0.8;
   ctx.stroke();
 
-  // 5. 상태 라벨 캡슐
   const lmName = lm.name || '랜드마크';
   let lmLabel = `🏛️ ${lmName} (자원 ×2)`;
   let textColor = '#f8fafc';
@@ -465,7 +455,6 @@ function drawTurretShape(t, pt, frame, scale, tilt, squashY) {
   ctx.translate(pt.x, pt.y);
   ctx.scale(scale, scale);
 
-  // 남동쪽 접지 + 기둥 투영 그림자
   drawGroundShadow(13 + 5 * tilt, 10 + 3 * tilt, tilt, squashY, 6 + 6 * tilt, 4 + 3 * tilt, 0.42);
 
   const padRaw = [
@@ -638,7 +627,6 @@ function drawBaseShape(b, pt, frame, isSelected, scale, tilt, squashY) {
     ctx.restore();
   }
 
-  // 부드러운 남동쪽(SE) 대형 그림자
   drawGroundShadow(46 + 8 * tilt, 42 + 6 * tilt, tilt, squashY, 10 + 8 * tilt, 8 + 5 * tilt, 0.45);
 
   const py = 37 * squashY;
@@ -858,7 +846,7 @@ function drawBaseShape(b, pt, frame, isSelected, scale, tilt, squashY) {
   ctx.restore();
 }
 
-// 2.5D 유닛 렌더링 (보병 1.0배 / 탱크 1.5배 / 전투기 1.8배 + 통일 남동쪽 그림자 + 3면 입체 명암)
+// 2.5D 유닛 렌더링 (보병 1.0배 / 전차 1.5배 / 전투기 1.8배 + 전투기 공중 점선 선택원/사각점선)
 function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY) {
   const isPlayer = (u.team === 'player');
   const atkLv = (isPlayer && battleState && battleState.upgrades) ? battleState.upgrades.atk : 0;
@@ -870,13 +858,57 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
 
   const kindScale = (u.kind === 'fighter') ? 1.8 : (u.kind === 'tank' ? 1.5 : 1.0);
   const unitScale = scale * 0.5 * kindScale;
+  const flyHeight = (u.kind === 'fighter') ? (46 * tilt) : 0;
 
   ctx.save();
   ctx.translate(pt.x, pt.y);
   ctx.scale(unitScale, unitScale);
 
+  // 전투기는 3D 시점에서 바닥이 아니라 공중 전투기 높이에 점선 선택원/사각점선과 정예 오라를 배치
+  const ringOffsetY = (u.kind === 'fighter') ? -flyHeight : 0;
+
+  // 3D 전투기 지상 위치 기준점 (그림자·고도선 먼저 표시)
+  if (u.kind === 'fighter') {
+    if (tilt > 0.15) {
+      ctx.save();
+      ctx.strokeStyle = isSelected ? 'rgba(250, 204, 21, 0.55)' : 'rgba(148, 163, 184, 0.35)';
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(0, -flyHeight);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.scale(1, squashY);
+      ctx.fillStyle = isSelected ? 'rgba(250, 204, 21, 0.65)' : 'rgba(148, 163, 184, 0.45)';
+      ctx.beginPath();
+      ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 남동쪽 공중 투영 그림자
+    ctx.save();
+    ctx.scale(1, squashY);
+    ctx.translate(10 + 9 * tilt, 10 + 7 * tilt);
+    ctx.rotate(u.angle);
+    ctx.fillStyle = 'rgba(9, 14, 26, 0.30)';
+    ctx.beginPath();
+    ctx.moveTo(21, 0);
+    ctx.lineTo(4, -4); ctx.lineTo(-4, -19); ctx.lineTo(-10, -16);
+    ctx.lineTo(-6, -5); ctx.lineTo(-15, -10); ctx.lineTo(-18, -4);
+    ctx.lineTo(-14, 0);
+    ctx.lineTo(-18, 4); ctx.lineTo(-15, 10); ctx.lineTo(-6, 5);
+    ctx.lineTo(-10, 16); ctx.lineTo(-4, 19); ctx.lineTo(4, 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
   if (isMaxElite) {
     ctx.save();
+    ctx.translate(0, ringOffsetY);
     ctx.scale(1, squashY);
     const auraR = u.radius + 13;
     const auraGrad = ctx.createRadialGradient(0, 0, u.radius * 0.4, 0, 0, auraR);
@@ -900,8 +932,9 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
     ctx.restore();
   }
 
-  // 아군 유닛: 선택 시 정지된 노란색 원 점선 / 미선택 시 정지된 사각 점선
+  // 아군 유닛: 선택 시 정지된 노란색 원 점선 / 미선택 시 정지된 사각 점선 (전투기는 공중 높이에 위치)
   ctx.save();
+  ctx.translate(0, ringOffsetY);
   ctx.scale(1, squashY);
   if (isPlayer && isSelected) {
     const circleR = u.radius + 11;
@@ -938,38 +971,6 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
 
   // ==================== 1. 전투기 (FIGHTER) ====================
   if (u.kind === 'fighter') {
-    const flyHeight = 46 * tilt;
-
-    if (tilt > 0.15) {
-      ctx.save();
-      ctx.strokeStyle = isSelected ? 'rgba(250, 204, 21, 0.65)' : 'rgba(148, 163, 184, 0.42)';
-      ctx.lineWidth = 1.3;
-      ctx.setLineDash([3, 3]);
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(0, -flyHeight);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.restore();
-    }
-
-    // 남동쪽 공중 투영 그림자
-    ctx.save();
-    ctx.scale(1, squashY);
-    ctx.translate(10 + 9 * tilt, 10 + 7 * tilt);
-    ctx.rotate(u.angle);
-    ctx.fillStyle = 'rgba(9, 14, 26, 0.30)';
-    ctx.beginPath();
-    ctx.moveTo(21, 0);
-    ctx.lineTo(4, -4); ctx.lineTo(-4, -19); ctx.lineTo(-10, -16);
-    ctx.lineTo(-6, -5); ctx.lineTo(-15, -10); ctx.lineTo(-18, -4);
-    ctx.lineTo(-14, 0);
-    ctx.lineTo(-18, 4); ctx.lineTo(-15, 10); ctx.lineTo(-6, 5);
-    ctx.lineTo(-10, 16); ctx.lineTo(-4, 19); ctx.lineTo(4, 4);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-
     const drawJetBody = (yOff, isTop) => {
       ctx.save();
       ctx.translate(0, -flyHeight - yOff);
@@ -1025,7 +1026,6 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
         ctx.fill();
         ctx.stroke();
 
-        // 동체 상단 광택 스파인
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
         ctx.lineWidth = 1.1;
         ctx.beginPath();
@@ -1108,7 +1108,6 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
     const turretH = 6.2 * tilt;
     const recoil = u.fireFlash > 3 ? -2.5 : 0;
 
-    // 남동쪽 접지 그림자
     drawGroundShadow(19, 15, tilt, squashY, 4.5, 3.8, 0.42);
 
     const hullLayers = tilt > 0.1 ? 5 : 1;
@@ -1280,7 +1279,6 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
       const stride = u.moving ? Math.sin(frame * 0.32 + u.id) * 4.2 : 0;
       const bob = u.moving ? Math.abs(Math.cos(frame * 0.32 + u.id)) * 1.8 : 0;
 
-      // 남동쪽 접지 그림자
       drawGroundShadow(9, 6, tilt, squashY, 3.2, 2.5, 0.42);
 
       ctx.strokeStyle = '#1e293b';
@@ -1432,7 +1430,7 @@ function drawUnitShape(u, pt, frame, isSelected, isHovered, scale, tilt, squashY
   }
 
   if (u.hp < u.maxHp) {
-    const barY = (u.kind === 'fighter') ? (-46 * tilt - 18) : (u.kind === 'marine' && tilt > 0.25 ? -29 : u.radius + 7);
+    const barY = (u.kind === 'fighter') ? (-flyHeight - 19) : (u.kind === 'marine' && tilt > 0.25 ? -29 : u.radius + 7);
     const r = Math.max(0, u.hp / u.maxHp);
     ctx.fillStyle = '#000';
     ctx.fillRect(-13, barY, 26, 5);
@@ -1509,7 +1507,7 @@ function drawBattle() {
     if (u.team === 'player' && u.attackTargetId !== null) targetedIds.add(u.attackTargetId);
   });
 
-  // 2. 바닥 레이어: 랜드마크 점령 구역 + 집결지 + 그룹 이동 단일 점선
+  // 2. 바닥 레이어: 랜드마크 점령 구역 + 집결지 + 그룹 이동 단일 경로 점선
   const lmPt = project(st.landmark.lat, st.landmark.lng);
   const lmScale = s * getSafePerspective(lmPt.y);
   drawLandmarkZone(st.landmark, lmPt, lmScale, squashY);
@@ -1531,7 +1529,7 @@ function drawBattle() {
     ctx.fillText('🚩', p2.x, p2.y - 4);
   }
 
-  // 함께 이동 명령을 받은 유닛들은 부대 중심 → 클릭된 지점으로 단일 점선 표시
+  // 함께 이동 명령을 받은 유닛들은 1개의 깔끔한 단일 점선으로 표시 (지상 부대는 도로 경로를 따라 표시)
   const moveOrderGroups = new Map();
   st.units.forEach(u => {
     if (u.team === 'player' && u.path.length > 0) {
@@ -1570,16 +1568,31 @@ function drawBattle() {
       const startPt = project(u.lat, u.lng);
       ctx.moveTo(startPt.x, startPt.y);
       for (let i = 0; i < u.path.length; i++) {
-        const wp = (i === u.path.length - 1 && u.moveOrderDest) ? u.moveOrderDest : u.path[i];
-        const p = project(wp.lat, wp.lng);
+        const p = project(u.path[i].lat, u.path[i].lng);
+        ctx.lineTo(p.x, p.y);
+      }
+    } else if (!grp.allAir) {
+      // 지상 부대는 부대 중심에 가장 가까운 지상 유닛의 도로 경로를 대표 단일 점선으로 표시
+      const groundMembers = grp.units.filter(u => u.type !== 'air' && u.path.length > 0);
+      let sumLat = 0, sumLng = 0;
+      for (const u of groundMembers) { sumLat += u.lat; sumLng += u.lng; }
+      const cLat = sumLat / groundMembers.length;
+      const cLng = sumLng / groundMembers.length;
+      let leader = groundMembers[0];
+      let minD = Infinity;
+      for (const u of groundMembers) {
+        const d = getDist(u.lat, u.lng, cLat, cLng);
+        if (d < minD) { minD = d; leader = u; }
+      }
+      const startPt = project(leader.lat, leader.lng);
+      ctx.moveTo(startPt.x, startPt.y);
+      for (let i = 0; i < leader.path.length; i++) {
+        const p = project(leader.path[i].lat, leader.path[i].lng);
         ctx.lineTo(p.x, p.y);
       }
     } else {
       let sumLat = 0, sumLng = 0;
-      for (const u of grp.units) {
-        sumLat += u.lat;
-        sumLng += u.lng;
-      }
+      for (const u of grp.units) { sumLat += u.lat; sumLng += u.lng; }
       const centerPt = project(sumLat / grp.units.length, sumLng / grp.units.length);
       ctx.moveTo(centerPt.x, centerPt.y);
       ctx.lineTo(destPt.x, destPt.y);
@@ -1609,7 +1622,7 @@ function drawBattle() {
     }
   });
 
-  // 3. 2.5D 지상 입체 오브젝트(사령부 · 랜드마크 청사 · 포탑 · 보병 · 탱크) 화면 Y축 원근 정렬
+  // 3. 2.5D 지상 입체 오브젝트(사령부 · 랜드마크 청사 · 포탑 · 보병 · 전차) 화면 Y축 원근 정렬
   const groundRenderables = [];
   const airRenderables = [];
 
@@ -1659,7 +1672,10 @@ function drawBattle() {
       draw: () => {
         if (u.team === 'enemy' && targetedIds.has(u.id)) {
           const kScale = (u.kind === 'fighter') ? 1.8 : (u.kind === 'tank' ? 1.5 : 1.0);
-          drawTargetReticle(pt, u.radius * 0.55 * kScale, st.frame, ps, squashY);
+          const retPt = (u.kind === 'fighter')
+            ? { x: pt.x, y: pt.y - 46 * tilt * (ps * 0.5 * 1.8) }
+            : pt;
+          drawTargetReticle(retPt, u.radius * 0.55 * kScale, st.frame, ps, squashY);
         }
         drawUnitShape(u, pt, st.frame, isSel, isHov, ps, tilt, squashY);
       }
@@ -1675,7 +1691,7 @@ function drawBattle() {
   airRenderables.sort((a, b) => a.sortY - b.sortY);
   airRenderables.forEach(item => item.draw());
 
-  // 5. 투사체(보병 연발 · 포탑 M60 · 탱크 포탄 · 전투기 미사일)
+  // 5. 투사체(보병 연발 · 포탑 M60 · 전차 포탄 · 전투기 미사일)
   st.lasers.forEach(l => {
     if (l.delay && l.delay > 0) {
       l.delay--;
