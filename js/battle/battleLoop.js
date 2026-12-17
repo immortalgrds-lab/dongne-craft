@@ -1,5 +1,5 @@
 // =========================================================
-// PvP 호스트/게스트 전투 동기화(투사체·폭발·사망 효과음·이동 보간 포함), 공격 대상 해석, 메인 battleLoop()
+// PvP 호스트/게스트 전투 동기화(투사체·폭발·사망 효과음·이동 보간 포함), 교전 중 강제 이동, 메인 battleLoop()
 // =========================================================
 
 function handleGuestCommandOnHost(cmd) {
@@ -18,7 +18,13 @@ function handleGuestCommandOnHost(cmd) {
   } else if (cmd.type === 'MOVE' && Array.isArray(cmd.unitIds)) {
     const units = st.units.filter(u => u.team === 'enemy' && cmd.unitIds.includes(u.id));
     if (units.length === 0) return;
-    units.forEach(u => { u.attackTargetId = null; u.lastChaseNodeId = null; u.forceMove = false; });
+    const forceUntil = cmd.force ? (st.frame + (typeof FORCE_MOVE_DURATION_FRAMES === 'number' ? FORCE_MOVE_DURATION_FRAMES : 75)) : 0;
+    units.forEach(u => {
+      u.attackTargetId = null;
+      u.lastChaseNodeId = null;
+      u.forceMove = !!cmd.force;
+      u.forceMoveUntil = forceUntil;
+    });
     assignGroupRoadTarget(units, cmd.lat, cmd.lng);
   } else if (cmd.type === 'ATTACK' && Array.isArray(cmd.unitIds)) {
     const units = st.units.filter(u => u.team === 'enemy' && cmd.unitIds.includes(u.id));
@@ -28,6 +34,7 @@ function handleGuestCommandOnHost(cmd) {
     if (!resolved) return;
     units.forEach(u => {
       u.forceMove = false;
+      u.forceMoveUntil = 0;
       u.attackTargetId = realTargetId;
       u.lastChaseNodeId = null;
     });
@@ -114,7 +121,6 @@ function findGuestShotTarget(st, shooter, isTurret) {
 
   if (best) return best;
 
-  // 대상이 직전에 사망해 사라진 경우에도 조준 각도 방향으로 투사체 연출 유지
   const fallbackDist = range * 0.65;
   return {
     lat: shooter.lat - Math.sin(shooter.angle) * fallbackDist,
@@ -326,7 +332,6 @@ function applyHostStateOnGuest(snap) {
   const aliveUnitIds = new Set(st.units.map(u => u.id));
   const aliveTurretIds = new Set(st.turrets.map(t => t.id));
 
-  // 직전 스냅샷에 있었으나 사라진 유닛/포탑 위치에 폭발 이펙트 및 사망 음성 자동 재생
   if (hadSyncedBefore) {
     prevUnits.forEach(prevU => {
       if (!aliveUnitIds.has(prevU.id)) {
@@ -349,7 +354,6 @@ function applyHostStateOnGuest(snap) {
     });
   }
 
-  // 공격 중인 유닛·포탑의 투사체 및 발사 효과음 생성 (동일 발사 중복 방지)
   const unitShotMinGap = { marine: 460, tank: 950, fighter: 520 };
   firingUnits.forEach(u => {
     const key = `u_${u.id}`;
@@ -370,7 +374,6 @@ function applyHostStateOnGuest(snap) {
     }
   });
 
-  // 호스트의 공습·대형 폭발 이펙트 동기화 (게스트 본인이 로컬 생성한 공습은 중복 제외)
   if (Array.isArray(snap.bigFx)) {
     snap.bigFx.forEach(arr => {
       const [fxId, fxLat, fxLng, fxScale] = arr;
@@ -424,7 +427,6 @@ function battleLoop() {
   checkPlayerBaseDanger(st);
 
   if (typeof isPvpGuest === 'function' && isPvpGuest()) {
-    // 게스트 화면: 동기화 좌표로 부드럽게 보간 이동 + 총구 섬광 자연 감쇠
     st.units.forEach(u => {
       if (u.fireFlash > 0) u.fireFlash--;
       if (typeof u.syncLat === 'number' && typeof u.syncLng === 'number') {
@@ -609,6 +611,12 @@ function battleLoop() {
     if (u.fireFlash > 0) u.fireFlash--;
     u.moving = false;
 
+    // 강제 이동 유지 시간이 지나면 자동으로 해제
+    if (u.forceMove && u.forceMoveUntil && st.frame >= u.forceMoveUntil) {
+      u.forceMove = false;
+      u.forceMoveUntil = 0;
+    }
+
     let target = null;
 
     if (u.attackTargetId !== null) {
@@ -630,7 +638,8 @@ function battleLoop() {
       }
     }
 
-    if (!target) {
+    // 강제 이동 중에는 사거리 내 적/포탑/본진을 자동으로 붙잡아 멈추지 않고 이동 경로를 우선 수행
+    if (!target && !u.forceMove) {
       let minDist = u.range;
       const enemyBase = u.team === 'player' ? st.eBase : st.pBase;
 
@@ -729,7 +738,7 @@ function battleLoop() {
       const dist = getDist(u.lat, u.lng, wp.lat, wp.lng);
 
       let blockedAtGoal = false;
-      if (u.path.length === 1 && u.attackTargetId === null && dist < 0.00055) {
+      if (!u.forceMove && u.path.length === 1 && u.attackTargetId === null && dist < 0.00055) {
         for (const other of st.units) {
           if (other.id === u.id || other.hp <= 0 || other.team !== u.team || other.type !== u.type || other.moving) continue;
           const minSep = getPairMinSep(u, other);
@@ -749,6 +758,7 @@ function battleLoop() {
         u.path.shift();
         if (u.path.length === 0) {
           u.forceMove = false;
+          u.forceMoveUntil = 0;
           u.moveOrderId = null;
           u.moveOrderDest = null;
         } else {
@@ -763,6 +773,7 @@ function battleLoop() {
       }
     } else {
       u.forceMove = false;
+      u.forceMoveUntil = 0;
       u.moveOrderId = null;
       u.moveOrderDest = null;
     }
