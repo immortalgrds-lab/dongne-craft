@@ -1,11 +1,16 @@
 // =========================================================
-// 전투 명령 입력 (유닛·본진 선택, 영역 드래그 토글, 공격/이동, 포탑 건설, 공습, 유닛 생산, 토스트 알림)
+// 전투 명령 입력 (유닛·본진 선택, 영역 드래그 토글, 교전 중 더블 탭 강제 이동, 포탑·공습·생산, 토스트 알림)
 // =========================================================
 
 let activeRosterGroup = null;
 let touchBoxMode = false;
 let lastUnitTap = { kind: null, time: 0 };
+let lastDoubleTapMove = { time: 0, lat: 0, lng: 0 };
 let toastTimer = null;
+
+const DOUBLE_TAP_MOVE_WINDOW_MS = 450;
+const DOUBLE_TAP_MOVE_DIST_DEG = 0.00035;
+const FORCE_MOVE_DURATION_FRAMES = 75; // 교전 중 강제 이동 유지 시간(약 1.25초)
 
 function isPvpGuest() {
   return typeof mpState !== 'undefined' && mpState.active && mpState.role === 'guest';
@@ -241,9 +246,9 @@ function updateGuideText(showToast = true) {
       if (battleState.selectedUnitIds.length === 1) {
         const u = battleState.units.find(x => x.id === battleState.selectedUnitIds[0]);
         const label = u ? UNIT_SPECS[u.kind].name : '1기';
-        showBattleToast(`🎯 ${label} 선택됨 · 빈 땅: 도로 이동 / 적·포탑: 공격`, 'yellow');
+        showBattleToast(`🎯 ${label} 선택됨 · 2연속 터치: 교전 중 강제 이동`, 'yellow');
       } else {
-        showBattleToast(`🎯 ${battleState.selectedUnitIds.length}기 선택됨 · 빈 땅: 도로 이동 / 적·포탑: 공격`, 'yellow');
+        showBattleToast(`🎯 ${battleState.selectedUnitIds.length}기 선택됨 · 2연속 터치: 교전 중 강제 이동`, 'yellow');
       }
     }
   }
@@ -303,11 +308,51 @@ function applyDragBoxSelection(box) {
   updateGuideText();
 }
 
-// 모바일 터치: 전투기는 공중 점선 직접 선택, 사령부 50% 판정, 포탑은 단독 선택 불가
+// 교전 중이라도 두 번 연속 터치 시 강제 이동 명령 실행
+function issueForceMoveCommand(selectedUnits, lat, lng) {
+  const unitIds = selectedUnits.map(u => u.id);
+  const forceUntil = (battleState.frame || 0) + FORCE_MOVE_DURATION_FRAMES;
+
+  if (isPvpGuest()) {
+    sendGuestCommand({ type: 'MOVE', unitIds, lat, lng, force: true });
+  } else {
+    selectedUnits.forEach(u => {
+      u.attackTargetId = null;
+      u.lastChaseNodeId = null;
+      u.forceMove = true;
+      u.forceMoveUntil = forceUntil;
+    });
+    assignGroupRoadTarget(selectedUnits, lat, lng);
+  }
+
+  playSfx('move');
+  battleState.effects.push({ lat, lng, color: '#38bdf8', r: 8, maxR: 38, alpha: 1 });
+  showBattleToast('⚡ 교전 무시 강제 이동!', 'blue');
+}
+
+// 짧은 간격으로 같은 근처를 두 번 연속 터치했는지 확인
+function isDoubleTapMove(lat, lng) {
+  const now = performance.now();
+  const dt = now - lastDoubleTapMove.time;
+  const dist = getDist(lastDoubleTapMove.lat, lastDoubleTapMove.lng, lat, lng);
+  lastDoubleTapMove = { time: now, lat, lng };
+  return dt > 0 && dt <= DOUBLE_TAP_MOVE_WINDOW_MS && dist <= DOUBLE_TAP_MOVE_DIST_DEG;
+}
+
+// 모바일 터치: 전투기는 공중 점선 직접 선택, 사령부 50% 판정, 포탑은 단독 선택 불가, 두 번 연속 터치 시 강제 이동
 function handleMobileTap(clickPt) {
   const { lat, lng } = map.unproject([clickPt.x, clickPt.y]);
   if (battleState.turretArmed) { executeTurretBuild(lat, lng); return; }
   if (battleState.airstrikeArmed) { executeAirstrike(lat, lng); return; }
+
+  const selectedUnits = battleState.selectedUnitIds.length > 0
+    ? battleState.units.filter(u => u.team === 'player' && battleState.selectedUnitIds.includes(u.id))
+    : [];
+
+  if (selectedUnits.length > 0 && isDoubleTapMove(lat, lng)) {
+    issueForceMoveCommand(selectedUnits, lat, lng);
+    return;
+  }
 
   if (getBaseHitDist(battleState.pBase, clickPt.x, clickPt.y) <= getBaseHitRadius(battleState.pBase, 26)) {
     selectPlayerBaseImmediate();
@@ -485,6 +530,7 @@ function handleBattleRightClick(clickPt) {
     } else {
       selectedUnits.forEach(u => {
         u.forceMove = false;
+        u.forceMoveUntil = 0;
         u.attackTargetId = targetId;
         u.lastChaseNodeId = null;
       });
@@ -499,7 +545,12 @@ function handleBattleRightClick(clickPt) {
   if (isPvpGuest()) {
     sendGuestCommand({ type: 'MOVE', unitIds: selectedUnits.map(u => u.id), lat, lng });
   } else {
-    selectedUnits.forEach(u => { u.attackTargetId = null; u.lastChaseNodeId = null; u.forceMove = false; });
+    selectedUnits.forEach(u => {
+      u.attackTargetId = null;
+      u.lastChaseNodeId = null;
+      u.forceMove = false;
+      u.forceMoveUntil = 0;
+    });
     assignGroupRoadTarget(selectedUnits, lat, lng);
   }
 
@@ -517,6 +568,15 @@ map.on('click', (e) => {
 
   if (battleState.turretArmed) { executeTurretBuild(lat, lng); return; }
   if (battleState.airstrikeArmed) { executeAirstrike(lat, lng); return; }
+
+  const selectedUnits = battleState.selectedUnitIds.length > 0
+    ? battleState.units.filter(u => u.team === 'player' && battleState.selectedUnitIds.includes(u.id))
+    : [];
+
+  if (selectedUnits.length > 0 && isDoubleTapMove(lat, lng)) {
+    issueForceMoveCommand(selectedUnits, lat, lng);
+    return;
+  }
 
   if (getBaseHitDist(battleState.pBase, clickPt.x, clickPt.y) <= getBaseHitRadius(battleState.pBase, 22)) {
     selectPlayerBaseImmediate();
