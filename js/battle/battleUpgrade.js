@@ -1,5 +1,5 @@
 // =========================================================
-// 사령부 업그레이드, 본진 피격 경고, 공습 쿨타임 UI, 승률 그래프, 전투 HUD, 폭발/텍스트 이펙트
+// 사령부 업그레이드, 본진 피격 경고, 공습 쿨타임 UI, 승률 그래프, 전투 HUD(상성 추천 포함), 폭발/텍스트 이펙트
 // =========================================================
 
 const UPGRADE_COSTS = [120, 180, 250];
@@ -233,6 +233,32 @@ function updateLossGraph(st) {
   if (eLabel) eLabel.innerHTML = `<b>${ePct}%</b> 적군 🔴`;
 }
 
+// 시야 내 적 병력 위협도를 분석해 가장 유리한 상성 카운터 병종 추천
+function updateCounterRecommendation(enemyCounts, playerPop) {
+  const btnMarine = document.getElementById('btn-marine');
+  const btnTank = document.getElementById('btn-tank');
+  const btnFighter = document.getElementById('btn-fighter');
+  if (!btnMarine || !btnTank || !btnFighter) return;
+
+  let recommendKind = null;
+  if (playerPop < 30) {
+    const threatMarine = enemyCounts.marine * 1.0;
+    const threatTank = enemyCounts.tank * 1.6;
+    const threatFighter = enemyCounts.fighter * 1.4;
+    const maxThreat = Math.max(threatMarine, threatTank, threatFighter);
+
+    if (maxThreat > 0) {
+      if (maxThreat === threatTank) recommendKind = 'fighter';       // 적 전차 우세 → 전투기 추천
+      else if (maxThreat === threatFighter) recommendKind = 'marine'; // 적 전투기 우세 → 보병 추천
+      else recommendKind = 'tank';                                    // 적 보병 우세 → 전차 추천
+    }
+  }
+
+  btnMarine.classList.toggle('counter-recommend', recommendKind === 'marine');
+  btnTank.classList.toggle('counter-recommend', recommendKind === 'tank');
+  btnFighter.classList.toggle('counter-recommend', recommendKind === 'fighter');
+}
+
 function updateBattleHUD() {
   if (!battleState) return;
   const e = Math.floor(battleState.energy);
@@ -276,6 +302,8 @@ function updateBattleHUD() {
   document.getElementById('btn-marine').classList.toggle('disabled', pop >= 30 || e < UNIT_SPECS.marine.cost);
   document.getElementById('btn-tank').classList.toggle('disabled', pop >= 30 || e < UNIT_SPECS.tank.cost);
   document.getElementById('btn-fighter').classList.toggle('disabled', pop >= 30 || e < UNIT_SPECS.fighter.cost);
+
+  updateCounterRecommendation(counts.enemy, pop);
 
   const turretBtn = document.getElementById('turretBtn');
   document.getElementById('turretCost').textContent = `⚡${TURRET_SPEC.cost} (${myTurrets}/${TURRET_SPEC.maxCount})`;
