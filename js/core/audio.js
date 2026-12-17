@@ -1,13 +1,18 @@
 // =========================================================
-// Web Audio API 효과음 + MP3 음성 엔진 + 전투 BGM
+// Web Audio API 효과음(볼륨 부스트 + 클리핑 방지) + MP3 음성 엔진 + 전투 BGM
 // =========================================================
 
 let audioCtx = null;
+let sfxGainNode = null;
+let sfxCompressor = null;
 let noiseBuffer = null;
 let isMuted = false;
 let bgmTimer = null;
 let bgmStep = 0;
 const lastSfxTime = {};
+
+// 효과음 전체 볼륨 배율 (기본 1.0 → 1.45로 증폭, BGM은 기존 볼륨 유지)
+const SFX_VOLUME_BOOST = 1.45;
 
 // MP3 음성 파일 목록 (프로젝트 내 sounds/ 폴더에 배치)
 const VOICE_FILES = {
@@ -61,7 +66,7 @@ function playDeathVoiceMp3(key, team) {
     audio.mozPreservesPitch = false;
     audio.webkitPreservesPitch = false;
     audio.playbackRate = isPlayer ? 1.0 : 0.78;
-    audio.volume = isPlayer ? 1.0 : 0.65;
+    audio.volume = isPlayer ? 1.0 : 0.78;
     const p = audio.play();
     if (p && typeof p.catch === 'function') p.catch(() => {});
   } catch (e) {}
@@ -74,6 +79,23 @@ function initAudio() {
   if (audioCtx.state === 'suspended') {
     audioCtx.resume().catch(() => {});
   }
+  if (!sfxGainNode && audioCtx) {
+    sfxGainNode = audioCtx.createGain();
+    sfxGainNode.gain.value = SFX_VOLUME_BOOST;
+
+    if (typeof audioCtx.createDynamicsCompressor === 'function') {
+      sfxCompressor = audioCtx.createDynamicsCompressor();
+      sfxCompressor.threshold.setValueAtTime(-10, audioCtx.currentTime);
+      sfxCompressor.knee.setValueAtTime(16, audioCtx.currentTime);
+      sfxCompressor.ratio.setValueAtTime(6, audioCtx.currentTime);
+      sfxCompressor.attack.setValueAtTime(0.003, audioCtx.currentTime);
+      sfxCompressor.release.setValueAtTime(0.15, audioCtx.currentTime);
+      sfxGainNode.connect(sfxCompressor);
+      sfxCompressor.connect(audioCtx.destination);
+    } else {
+      sfxGainNode.connect(audioCtx.destination);
+    }
+  }
   if (!noiseBuffer && audioCtx) {
     const bufferSize = audioCtx.sampleRate * 1.5;
     noiseBuffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
@@ -81,6 +103,10 @@ function initAudio() {
     for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
   }
   preloadVoices();
+}
+
+function getSfxOutput() {
+  return sfxGainNode || (audioCtx ? audioCtx.destination : null);
 }
 
 window.addEventListener('touchstart', initAudio, { once: true, passive: true });
@@ -103,6 +129,9 @@ function toggleMute() {
 
 function playFilteredNoise(startOffset, duration, startFreq, endFreq, gainVal, filterType = 'bandpass', qVal = 1.2) {
   if (!audioCtx || !noiseBuffer) return;
+  const out = getSfxOutput();
+  if (!out) return;
+
   const t = audioCtx.currentTime + startOffset;
   const src = audioCtx.createBufferSource();
   src.buffer = noiseBuffer;
@@ -120,13 +149,16 @@ function playFilteredNoise(startOffset, duration, startFreq, endFreq, gainVal, f
 
   src.connect(filter);
   filter.connect(gain);
-  gain.connect(audioCtx.destination);
+  gain.connect(out);
   src.start(t);
   src.stop(t + duration + 0.02);
 }
 
 function playPunch(startOffset, duration, startFreq, endFreq, gainVal, oscType = 'sine') {
   if (!audioCtx) return;
+  const out = getSfxOutput();
+  if (!out) return;
+
   const t = audioCtx.currentTime + startOffset;
   const osc = audioCtx.createOscillator();
   const gain = audioCtx.createGain();
@@ -139,7 +171,7 @@ function playPunch(startOffset, duration, startFreq, endFreq, gainVal, oscType =
   gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
 
   osc.connect(gain);
-  gain.connect(audioCtx.destination);
+  gain.connect(out);
   osc.start(t);
   osc.stop(t + duration + 0.02);
 }
@@ -233,35 +265,35 @@ function playSfx(type) {
     // 4. 병종별 발사 효과음 (보병 기관총 / 포탑 M60 / 전차 포격 / 전투기 미사일)
     if (type === 'marine_fire') {
       [0, 0.055, 0.11, 0.165].forEach(off => {
-        playFilteredNoise(off, 0.036, 3200, 750, 0.14, 'bandpass', 1.6);
-        playPunch(off, 0.032, 260, 70, 0.11, 'square');
+        playFilteredNoise(off, 0.036, 3200, 750, 0.15, 'bandpass', 1.6);
+        playPunch(off, 0.032, 260, 70, 0.12, 'square');
       });
       return;
     }
     if (type === 'turret_fire') {
       [0, 0.07, 0.14, 0.21].forEach(off => {
-        playPunch(off, 0.065, 185, 44, 0.22, 'triangle');
-        playPunch(off, 0.055, 130, 38, 0.14, 'sawtooth');
-        playFilteredNoise(off, 0.065, 1750, 260, 0.22, 'lowpass', 1.1);
-        playFilteredNoise(off, 0.036, 2800, 950, 0.13, 'bandpass', 2.0);
+        playPunch(off, 0.065, 185, 44, 0.23, 'triangle');
+        playPunch(off, 0.055, 130, 38, 0.15, 'sawtooth');
+        playFilteredNoise(off, 0.065, 1750, 260, 0.23, 'lowpass', 1.1);
+        playFilteredNoise(off, 0.036, 2800, 950, 0.14, 'bandpass', 2.0);
       });
-      playPunch(0.285, 0.26, 145, 26, 0.34, 'sine');
-      playPunch(0.285, 0.13, 200, 45, 0.18, 'triangle');
-      playFilteredNoise(0.285, 0.29, 1300, 120, 0.30, 'lowpass', 0.9);
-      playFilteredNoise(0.285, 0.075, 2900, 650, 0.17, 'bandpass', 1.4);
+      playPunch(0.285, 0.26, 145, 26, 0.36, 'sine');
+      playPunch(0.285, 0.13, 200, 45, 0.20, 'triangle');
+      playFilteredNoise(0.285, 0.29, 1300, 120, 0.32, 'lowpass', 0.9);
+      playFilteredNoise(0.285, 0.075, 2900, 650, 0.18, 'bandpass', 1.4);
       return;
     }
     if (type === 'tank_fire') {
-      playPunch(0, 0.34, 155, 24, 0.38, 'sine');
-      playPunch(0, 0.12, 220, 48, 0.22, 'triangle');
-      playFilteredNoise(0, 0.36, 820, 110, 0.32, 'lowpass', 0.85);
-      playFilteredNoise(0, 0.07, 2400, 650, 0.18, 'bandpass', 1.1);
+      playPunch(0, 0.34, 155, 24, 0.40, 'sine');
+      playPunch(0, 0.12, 220, 48, 0.24, 'triangle');
+      playFilteredNoise(0, 0.36, 820, 110, 0.34, 'lowpass', 0.85);
+      playFilteredNoise(0, 0.07, 2400, 650, 0.19, 'bandpass', 1.1);
       return;
     }
     if (type === 'fighter_fire') {
-      playFilteredNoise(0, 0.34, 650, 3400, 0.22, 'bandpass', 2.4);
-      playFilteredNoise(0.06, 0.32, 2800, 480, 0.18, 'bandpass', 1.8);
-      playPunch(0, 0.28, 520, 180, 0.12, 'sine');
+      playFilteredNoise(0, 0.34, 650, 3400, 0.24, 'bandpass', 2.4);
+      playFilteredNoise(0.06, 0.32, 2800, 480, 0.20, 'bandpass', 1.8);
+      playPunch(0, 0.28, 520, 180, 0.13, 'sine');
       return;
     }
 
@@ -271,45 +303,46 @@ function playSfx(type) {
       return;
     }
     if (type === 'explosion') {
-      playPunch(0, 0.42, 105, 22, 0.30, 'sine');
-      playFilteredNoise(0, 0.55, 680, 90, 0.28, 'lowpass', 0.8);
-      playFilteredNoise(0.04, 0.35, 2200, 320, 0.12, 'bandpass', 1.5);
+      playPunch(0, 0.42, 105, 22, 0.34, 'sine');
+      playFilteredNoise(0, 0.55, 680, 90, 0.32, 'lowpass', 0.8);
+      playFilteredNoise(0.04, 0.35, 2200, 320, 0.14, 'bandpass', 1.5);
       return;
     }
     if (type === 'build') {
-      playPunch(0, 0.12, 110, 42, 0.22, 'triangle');
-      playFilteredNoise(0.02, 0.10, 1200, 350, 0.14, 'bandpass', 2.5);
-      playFilteredNoise(0.11, 0.08, 2400, 900, 0.11, 'bandpass', 3.0);
+      playPunch(0, 0.12, 110, 42, 0.24, 'triangle');
+      playFilteredNoise(0.02, 0.10, 1200, 350, 0.16, 'bandpass', 2.5);
+      playFilteredNoise(0.11, 0.08, 2400, 900, 0.13, 'bandpass', 3.0);
       return;
     }
     if (type === 'spawn') {
-      playFilteredNoise(0, 0.11, 1400, 2600, 0.09, 'bandpass', 2.0);
-      playPunch(0.03, 0.14, 75, 130, 0.12, 'triangle');
+      playFilteredNoise(0, 0.11, 1400, 2600, 0.11, 'bandpass', 2.0);
+      playPunch(0.03, 0.14, 75, 130, 0.14, 'triangle');
       return;
     }
     if (type === 'move') {
-      playFilteredNoise(0, 0.035, 2200, 1500, 0.09, 'bandpass', 3.0);
-      playFilteredNoise(0.045, 0.03, 2600, 1800, 0.07, 'bandpass', 3.0);
+      playFilteredNoise(0, 0.035, 2200, 1500, 0.11, 'bandpass', 3.0);
+      playFilteredNoise(0.045, 0.03, 2600, 1800, 0.09, 'bandpass', 3.0);
       return;
     }
     if (type === 'attack') {
-      playFilteredNoise(0, 0.045, 1600, 700, 0.12, 'bandpass', 2.2);
-      playPunch(0, 0.06, 180, 95, 0.12, 'triangle');
+      playFilteredNoise(0, 0.045, 1600, 700, 0.14, 'bandpass', 2.2);
+      playPunch(0, 0.06, 180, 95, 0.14, 'triangle');
       return;
     }
     if (type === 'select' || type === 'click') {
-      playFilteredNoise(0, 0.028, 2400, 1100, 0.08, 'bandpass', 2.5);
-      playPunch(0, 0.025, 220, 80, 0.07, 'sine');
+      playFilteredNoise(0, 0.028, 2400, 1100, 0.10, 'bandpass', 2.5);
+      playPunch(0, 0.025, 220, 80, 0.09, 'sine');
       return;
     }
     if (type === 'error') {
-      playPunch(0, 0.08, 110, 65, 0.14, 'triangle');
-      playFilteredNoise(0, 0.06, 500, 220, 0.08, 'lowpass', 1.0);
+      playPunch(0, 0.08, 110, 65, 0.16, 'triangle');
+      playFilteredNoise(0, 0.06, 500, 220, 0.10, 'lowpass', 1.0);
       return;
     }
     if (type === 'promotion') {
+      const out = getSfxOutput();
       const playHorn = (startOff, dur, freq, vol) => {
-        if (!audioCtx) return;
+        if (!audioCtx || !out) return;
         const t = audioCtx.currentTime + startOff;
         const osc1 = audioCtx.createOscillator();
         const osc2 = audioCtx.createOscillator();
@@ -333,7 +366,7 @@ function playSfx(type) {
         osc1.connect(filter);
         osc2.connect(filter);
         filter.connect(gain);
-        gain.connect(audioCtx.destination);
+        gain.connect(out);
 
         osc1.start(t); osc2.start(t);
         osc1.stop(t + dur + 0.03); osc2.stop(t + dur + 0.03);
@@ -354,9 +387,10 @@ function playSfx(type) {
       return;
     }
     if (type === 'star_stamp') {
+      const out = getSfxOutput();
       playPunch(0, 0.15, 155, 42, 0.28, 'triangle');
       playFilteredNoise(0, 0.07, 1900, 600, 0.12, 'bandpass', 1.8);
-      if (audioCtx) {
+      if (audioCtx && out) {
         const t = audioCtx.currentTime + 0.015;
         [1174.66, 1760.0].forEach((freq, idx) => {
           const osc = audioCtx.createOscillator();
@@ -367,7 +401,7 @@ function playSfx(type) {
           gain.gain.linearRampToValueAtTime(idx === 0 ? 0.15 : 0.10, t + 0.01);
           gain.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
           osc.connect(gain);
-          gain.connect(audioCtx.destination);
+          gain.connect(out);
           osc.start(t);
           osc.stop(t + 0.35);
         });
@@ -426,8 +460,8 @@ function startBgm() {
     try {
       initAudio();
       const s = bgmStep % 16;
-      if (s === 0 || s === 4 || s === 8 || s === 12 || s === 14) playPunch(0, 0.16, 95, 32, 0.09, 'sine');
-      if (s === 2 || s === 6 || s === 10 || s === 14 || s === 15) playFilteredNoise(0, 0.06, 2100, 650, 0.032, 'bandpass', 1.8);
+      if (s === 0 || s === 4 || s === 8 || s === 12 || s === 14) playPunch(0, 0.16, 95, 32, 0.06, 'sine');
+      if (s === 2 || s === 6 || s === 10 || s === 14 || s === 15) playFilteredNoise(0, 0.06, 2100, 650, 0.022, 'bandpass', 1.8);
       playBgmNote(bassNotes[s], 0.21, 0.045, 'triangle', 480);
       if (leadNotes[s] > 0) playBgmNote(leadNotes[s], 0.26, 0.026, 'sawtooth', 1100);
       bgmStep++;
