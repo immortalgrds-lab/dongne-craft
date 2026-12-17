@@ -1,5 +1,5 @@
 /* =========================================================
- * 전투 화면 HUD, 상단 승세 그래프, 미니맵, 사령부 업그레이드, 부대/생산 도크
+ * 전투 화면 HUD, 상단 승세 그래프, 미니맵, 사령부 업그레이드, 부대/생산 도크, 상성 가이드
  * ========================================================= */
 
 /* 아군 사령부 피격 시 화면 가장자리 붉은 경고 */
@@ -155,6 +155,27 @@
 .uc-enemy .u-icon  { color: #fca5a5; }
 .uc-player b { color: #38bdf8; font-size: 16px; }
 .uc-enemy b  { color: #f87171; font-size: 16px; }
+
+.uc-counter-line {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(56, 189, 248, 0.3);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #cbd5e1;
+}
+.uc-counter-line span {
+  color: #facc15;
+  font-weight: 900;
+}
+.uc-counter-line b {
+  color: #e2e8f0;
+  font-weight: bold;
+  font-size: 11px;
+}
 
 /* 전투 상단 토스트 알림 */
 .battle-toast {
@@ -336,7 +357,7 @@
   right: max(10px, env(safe-area-inset-right));
   z-index: 1000;
   display: grid;
-  grid-template-columns: repeat(5, minmax(64px, 88px));
+  grid-template-columns: repeat(5, minmax(66px, 88px));
   gap: 5px;
   padding: 6px;
   background: rgba(9, 14, 26, 0.92);
@@ -345,10 +366,11 @@
   box-shadow: 0 6px 22px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 .prod-btn {
+  position: relative;
   background: rgba(15, 23, 42, 0.88);
   border: 1.5px solid rgba(56, 189, 248, 0.85);
   color: #fff;
-  padding: 9px 4px;
+  padding: 7px 3px 5px;
   border-radius: 8px;
   font-size: 13px;
   font-weight: 900;
@@ -361,7 +383,70 @@
 }
 .prod-label { display: inline-flex; align-items: center; justify-content: center; gap: 3px; }
 .prod-btn .u-icon { width: 14px; height: 14px; color: #7dd3fc; }
-.prod-btn .cost { display: block; font-size: 11px; color: #facc15; margin-top: 2px; font-weight: bold; }
+.prod-btn .cost { display: block; font-size: 11px; color: #facc15; margin-top: 1px; font-weight: bold; }
+
+/* 버튼 내 상성 카운터 미니 태그 & 실시간 추천 강조 */
+.prod-btn .counter-tag {
+  display: block;
+  margin-top: 3px;
+  padding: 1px 3px;
+  border-radius: 4px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: -0.3px;
+  line-height: 1.25;
+  color: #bae6fd;
+  background: rgba(2, 132, 199, 0.22);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  white-space: nowrap;
+}
+.prod-btn .counter-tag.tag-def {
+  color: #a7f3d0;
+  background: rgba(5, 150, 105, 0.22);
+  border-color: rgba(52, 211, 153, 0.35);
+}
+.prod-btn .counter-tag.tag-skill {
+  color: #fecaca;
+  background: rgba(220, 38, 38, 0.22);
+  border-color: rgba(248, 113, 113, 0.35);
+}
+
+@keyframes counterRecommendGlow {
+  0%, 100% {
+    border-color: #facc15;
+    box-shadow: 0 0 8px rgba(250, 204, 21, 0.6), inset 0 0 8px rgba(250, 204, 21, 0.16);
+  }
+  50% {
+    border-color: #fef08a;
+    box-shadow: 0 0 18px rgba(250, 204, 21, 0.95), inset 0 0 12px rgba(250, 204, 21, 0.28);
+  }
+}
+.prod-btn.counter-recommend {
+  border-color: #facc15;
+  background: linear-gradient(180deg, rgba(113, 63, 18, 0.52), rgba(15, 23, 42, 0.94));
+  animation: counterRecommendGlow 1.35s ease-in-out infinite;
+}
+.prod-btn.counter-recommend .counter-tag {
+  color: #fef08a;
+  background: rgba(202, 138, 4, 0.38);
+  border-color: #facc15;
+}
+.prod-btn.counter-recommend::after {
+  content: '추천';
+  position: absolute;
+  top: -8px;
+  right: -4px;
+  background: linear-gradient(135deg, #facc15, #f59e0b);
+  color: #090e1a;
+  font-size: 9px;
+  font-weight: 900;
+  padding: 1px 5px;
+  border-radius: 999px;
+  border: 1px solid #fef9c3;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+  z-index: 5;
+}
 
 .turret-btn { background: rgba(6, 78, 59, 0.86); border-color: #34d399; }
 .turret-btn.armed { background: rgba(5, 150, 105, 0.96); border-color: #fef08a; box-shadow: 0 0 14px rgba(52, 211, 153, 0.95); }
@@ -393,6 +478,7 @@
 .skill-btn.recharging .cost { color: #fde047; }
 .skill-btn.ready-glow:not(.armed) { animation: skillReadyGlow 1.6s ease-in-out infinite; }
 .prod-btn.disabled { opacity: 0.4; border-color: #475569; cursor: not-allowed; }
+.prod-btn.disabled.counter-recommend { opacity: 0.62; }
 
 /* 모바일 가로 화면 전투 HUD */
 @media (max-height: 520px) {
@@ -445,13 +531,15 @@
     bottom: calc(max(6px, env(safe-area-inset-bottom)) + 150px);
   }
   .command-dock {
-    grid-template-columns: repeat(5, minmax(56px, 74px));
+    grid-template-columns: repeat(5, minmax(58px, 76px));
     gap: 4px;
     padding: 4px;
     bottom: max(6px, env(safe-area-inset-bottom));
     right: max(8px, env(safe-area-inset-right));
   }
-  .prod-btn { padding: 7px 2px; font-size: 12px; }
+  .prod-btn { padding: 5px 2px 4px; font-size: 12px; }
+  .prod-btn .counter-tag { font-size: 8.5px; margin-top: 2px; padding: 1px 2px; }
+  .prod-btn.counter-recommend::after { top: -7px; right: -3px; font-size: 8px; padding: 1px 4px; }
   .zoom-btn { width: 32px; height: 32px; font-size: 18px; }
   .zoom-btn-3d { font-size: 12px; }
 }
