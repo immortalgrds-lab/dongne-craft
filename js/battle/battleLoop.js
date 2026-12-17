@@ -1,5 +1,5 @@
 // =========================================================
-// PvP 호스트/게스트 전투 동기화 처리, 공격 대상 해석, 메인 battleLoop()
+// PvP 호스트/게스트 전투 동기화(투사체·폭발·사망 효과음·이동 보간 포함), 공격 대상 해석, 메인 battleLoop()
 // =========================================================
 
 function handleGuestCommandOnHost(cmd) {
@@ -73,9 +73,157 @@ function handleGuestCommandOnHost(cmd) {
   }
 }
 
+// 게스트 화면에서 발사 각도와 사거리를 기준으로 실제 교전 대상을 추정
+function findGuestShotTarget(st, shooter, isTurret) {
+  const range = isTurret ? TURRET_SPEC.range : (UNIT_SPECS[shooter.kind]?.range || 0.00052);
+  let best = null;
+  let bestScore = Infinity;
+
+  const evaluate = (obj, extraR, isUnit) => {
+    if (!obj || obj.hp <= 0) return;
+    const d = getDist(shooter.lat, shooter.lng, obj.lat, obj.lng);
+    const maxR = range + extraR;
+    if (d > maxR) return;
+
+    const aimAng = Math.atan2(-(obj.lat - shooter.lat), (obj.lng - shooter.lng) * 0.82);
+    const diff = Math.abs(Math.atan2(Math.sin(aimAng - shooter.angle), Math.cos(aimAng - shooter.angle)));
+    if (diff > 0.85) return;
+
+    const score = diff * 2.5 + (d / maxR) * 0.6;
+    if (score < bestScore) {
+      bestScore = score;
+      best = {
+        lat: obj.lat,
+        lng: obj.lng,
+        id: isUnit ? obj.id : null,
+        kind: isUnit ? obj.kind : null
+      };
+    }
+  };
+
+  for (const other of st.units) {
+    if (other.team !== shooter.team) evaluate(other, 0.00014, true);
+  }
+  if (!isTurret) {
+    for (const t of st.turrets) {
+      if (t.team !== shooter.team) evaluate(t, 0.00016, false);
+    }
+    const oppBase = (shooter.team === 'player') ? st.eBase : st.pBase;
+    evaluate(oppBase, 0.00028, false);
+  }
+
+  if (best) return best;
+
+  // 대상이 직전에 사망해 사라진 경우에도 조준 각도 방향으로 투사체 연출 유지
+  const fallbackDist = range * 0.65;
+  return {
+    lat: shooter.lat - Math.sin(shooter.angle) * fallbackDist,
+    lng: shooter.lng + (Math.cos(shooter.angle) * fallbackDist) / 0.82,
+    id: null,
+    kind: null
+  };
+}
+
+// 게스트 화면에 병종/포탑별 투사체 및 발사 효과음 생성
+function spawnGuestShotLasers(st, shooter, isTurret) {
+  const target = findGuestShotTarget(st, shooter, isTurret);
+  const kind = isTurret ? 'turret' : shooter.kind;
+  const visible = isPointInVision(shooter.lat, shooter.lng) || isPointInVision(target.lat, target.lng);
+  if (visible) playSfx(`${kind}_fire`);
+
+  if (isTurret) {
+    const burstDelays = [0, 4, 8, 12, 17];
+    burstDelays.forEach((delay, b) => {
+      const isFinisher = (b === burstDelays.length - 1);
+      const side = (b % 2 === 0) ? -1 : 1;
+      const offLat = (Math.random() - 0.5) * 0.00005;
+      const offLng = (Math.random() - 0.5) * 0.00006;
+      st.lasers.push({
+        lat1: shooter.lat, lng1: shooter.lng,
+        lat2: target.lat + offLat,
+        lng2: target.lng + offLng,
+        offLat,
+        offLng,
+        kind: 'turret',
+        team: shooter.team,
+        targetId: target.id,
+        targetKind: target.kind,
+        side,
+        isHeavy: isFinisher,
+        color: shooter.team === 'player' ? '#facc15' : '#fb7185',
+        delay,
+        life: isFinisher ? 13 : 11,
+        maxLife: isFinisher ? 13 : 11
+      });
+    });
+  } else if (kind === 'marine') {
+    for (let b = 0; b < 4; b++) {
+      const offLat = (Math.random() - 0.5) * 0.00004;
+      const offLng = (Math.random() - 0.5) * 0.00005;
+      st.lasers.push({
+        lat1: shooter.lat, lng1: shooter.lng,
+        lat2: target.lat + offLat,
+        lng2: target.lng + offLng,
+        offLat,
+        offLng,
+        kind: 'marine',
+        targetId: target.id,
+        targetKind: target.kind,
+        color: shooter.team === 'player' ? '#fef08a' : '#fca5a5',
+        delay: b * 3,
+        life: 10,
+        maxLife: 10
+      });
+    }
+  } else if (kind === 'tank') {
+    st.lasers.push({
+      lat1: shooter.lat, lng1: shooter.lng,
+      lat2: target.lat, lng2: target.lng,
+      kind: 'tank',
+      angle: shooter.angle,
+      targetId: target.id,
+      targetKind: target.kind,
+      color: shooter.team === 'player' ? '#f59e0b' : '#ef4444',
+      delay: 0,
+      life: 16,
+      maxLife: 16
+    });
+  } else if (kind === 'fighter') {
+    for (let m = 0; m < 2; m++) {
+      const offLat = (Math.random() - 0.5) * 0.00003;
+      const offLng = (Math.random() - 0.5) * 0.00003;
+      st.lasers.push({
+        lat1: shooter.lat, lng1: shooter.lng,
+        lat2: target.lat + offLat,
+        lng2: target.lng + offLng,
+        offLat,
+        offLng,
+        kind: 'fighter',
+        targetId: target.id,
+        targetKind: target.kind,
+        color: shooter.team === 'player' ? '#38bdf8' : '#f87171',
+        delay: m * 4,
+        life: 18,
+        maxLife: 18
+      });
+    }
+  }
+}
+
 function applyHostStateOnGuest(snap) {
   if (!battleState || battleState.ended) return;
   const st = battleState;
+  const nowMs = performance.now();
+
+  if (!st.guestShotGuard) st.guestShotGuard = new Map();
+  if (!st.guestSeenFxIds) st.guestSeenFxIds = new Set();
+
+  const prevUnits = st.units || [];
+  const prevTurrets = st.turrets || [];
+  const prevUnitMap = new Map(prevUnits.map(u => [u.id, u]));
+  const prevTurretMap = new Map(prevTurrets.map(t => [t.id, t]));
+  const hadSyncedBefore = !!st.guestSyncedOnce;
+  st.guestSyncedOnce = true;
 
   const prevPLat = st.pBase.lat;
   const prevPLng = st.pBase.lng;
@@ -116,35 +264,141 @@ function applyHostStateOnGuest(snap) {
         triggerLandmarkAlert(st, `🏳️ ${st.landmark.name} 점령 해제`, '중립 상태로 전환됨', 'neutral');
       }
     } else if (!prevContested && st.landmark.contested) {
-      const now = performance.now();
-      if (!st.lastLandmarkContestAlertAt || now - st.lastLandmarkContestAlertAt > 4500) {
-        st.lastLandmarkContestAlertAt = now;
+      if (!st.lastLandmarkContestAlertAt || nowMs - st.lastLandmarkContestAlertAt > 4500) {
+        st.lastLandmarkContestAlertAt = nowMs;
         triggerLandmarkAlert(st, `⚔️ ${st.landmark.name} 교전 발생!`, '청사 쟁탈전 진행 중', 'contest');
       }
     }
   }
 
+  const firingUnits = [];
   st.units = (snap.units || []).map(arr => {
+    const id = arr[0];
     const kind = KIND_LIST[arr[2]] || 'marine';
     const spec = UNIT_SPECS[kind];
-    return {
-      id: arr[0], team: arr[1] === 1 ? 'player' : 'enemy', kind, type: spec.type,
-      lat: arr[3], lng: arr[4], hp: arr[5], maxHp: arr[6], angle: arr[7],
-      moving: arr[8] === 1, fireFlash: arr[9] === 1 ? 5 : 0, radius: spec.radius,
-      settledFrames: 0, moveOrderId: null, moveOrderDest: null,
-      path: [], attackTargetId: null
+    const prev = prevUnitMap.get(id);
+    const isFiring = (arr[9] === 1);
+
+    const u = {
+      id,
+      team: arr[1] === 1 ? 'player' : 'enemy',
+      kind,
+      type: spec.type,
+      lat: prev ? prev.lat : arr[3],
+      lng: prev ? prev.lng : arr[4],
+      syncLat: arr[3],
+      syncLng: arr[4],
+      hp: arr[5],
+      maxHp: arr[6],
+      angle: arr[7],
+      moving: arr[8] === 1,
+      fireFlash: isFiring ? 7 : (prev ? prev.fireFlash : 0),
+      radius: spec.radius,
+      settledFrames: 0,
+      moveOrderId: null,
+      moveOrderDest: null,
+      path: [],
+      attackTargetId: null
     };
+    if (isFiring) firingUnits.push(u);
+    return u;
   });
 
-  st.turrets = (snap.turrets || []).map(arr => ({
-    id: arr[0], team: arr[1] === 1 ? 'player' : 'enemy',
-    lat: arr[2], lng: arr[3], hp: arr[4], maxHp: arr[5], angle: arr[6], fireFlash: arr[7] === 1 ? 5 : 0
-  }));
+  const firingTurrets = [];
+  st.turrets = (snap.turrets || []).map(arr => {
+    const id = arr[0];
+    const prev = prevTurretMap.get(id);
+    const isFiring = (arr[7] === 1);
+    const t = {
+      id,
+      team: arr[1] === 1 ? 'player' : 'enemy',
+      lat: arr[2],
+      lng: arr[3],
+      hp: arr[4],
+      maxHp: arr[5],
+      angle: arr[6],
+      fireFlash: isFiring ? 18 : (prev ? prev.fireFlash : 0)
+    };
+    if (isFiring) firingTurrets.push(t);
+    return t;
+  });
 
-  const aliveIds = new Set(st.units.map(u => u.id));
-  st.selectedUnitIds = st.selectedUnitIds.filter(id => aliveIds.has(id));
+  const aliveUnitIds = new Set(st.units.map(u => u.id));
+  const aliveTurretIds = new Set(st.turrets.map(t => t.id));
 
-  if (snap.winner) { finishBattle(snap.winner === 'guest'); return; }
+  // 직전 스냅샷에 있었으나 사라진 유닛/포탑 위치에 폭발 이펙트 및 사망 음성 자동 재생
+  if (hadSyncedBefore) {
+    prevUnits.forEach(prevU => {
+      if (!aliveUnitIds.has(prevU.id)) {
+        st.guestShotGuard.delete(`u_${prevU.id}`);
+        if (isPointInVision(prevU.lat, prevU.lng)) {
+          spawnExplosion(prevU.lat, prevU.lng, prevU.kind === 'tank' ? 1.35 : 0.95);
+          playSfx(`death_${prevU.kind}_${prevU.team}`);
+        }
+      }
+    });
+
+    prevTurrets.forEach(prevT => {
+      if (!aliveTurretIds.has(prevT.id)) {
+        st.guestShotGuard.delete(`t_${prevT.id}`);
+        spawnExplosion(prevT.lat, prevT.lng, 1.45);
+        if (isPointInVision(prevT.lat, prevT.lng)) {
+          playSfx(`death_turret_${prevT.team}`);
+        }
+      }
+    });
+  }
+
+  // 공격 중인 유닛·포탑의 투사체 및 발사 효과음 생성 (동일 발사 중복 방지)
+  const unitShotMinGap = { marine: 460, tank: 950, fighter: 520 };
+  firingUnits.forEach(u => {
+    const key = `u_${u.id}`;
+    const minGap = unitShotMinGap[u.kind] || 480;
+    const lastAt = st.guestShotGuard.get(key) || 0;
+    if (nowMs - lastAt >= minGap) {
+      st.guestShotGuard.set(key, nowMs);
+      spawnGuestShotLasers(st, u, false);
+    }
+  });
+
+  firingTurrets.forEach(t => {
+    const key = `t_${t.id}`;
+    const lastAt = st.guestShotGuard.get(key) || 0;
+    if (nowMs - lastAt >= 420) {
+      st.guestShotGuard.set(key, nowMs);
+      spawnGuestShotLasers(st, t, true);
+    }
+  });
+
+  // 호스트의 공습·대형 폭발 이펙트 동기화 (게스트 본인이 로컬 생성한 공습은 중복 제외)
+  if (Array.isArray(snap.bigFx)) {
+    snap.bigFx.forEach(arr => {
+      const [fxId, fxLat, fxLng, fxScale] = arr;
+      if (st.guestSeenFxIds.has(fxId)) return;
+      st.guestSeenFxIds.add(fxId);
+
+      const alreadyLocal = st.explosions.some(ex =>
+        ex.scale >= 1.6 && getDist(ex.lat, ex.lng, fxLat, fxLng) < 0.00025
+      );
+      if (!alreadyLocal) {
+        spawnExplosion(fxLat, fxLng, fxScale || 1.8);
+        st.effects.push({ lat: fxLat, lng: fxLng, color: '#ef4444', r: 10, maxR: 90, alpha: 1 });
+        if (isPointInVision(fxLat, fxLng)) playSfx('explosion');
+      }
+    });
+  }
+
+  st.selectedUnitIds = st.selectedUnitIds.filter(id => aliveUnitIds.has(id));
+
+  if (snap.winner) {
+    const destroyedBase = (snap.winner === 'guest') ? st.eBase : st.pBase;
+    if (destroyedBase) {
+      spawnExplosion(destroyedBase.lat, destroyedBase.lng, 2.0);
+      playSfx('explosion');
+    }
+    finishBattle(snap.winner === 'guest');
+    return;
+  }
   updateBattleHUD();
 }
 
@@ -170,6 +424,24 @@ function battleLoop() {
   checkPlayerBaseDanger(st);
 
   if (typeof isPvpGuest === 'function' && isPvpGuest()) {
+    // 게스트 화면: 동기화 좌표로 부드럽게 보간 이동 + 총구 섬광 자연 감쇠
+    st.units.forEach(u => {
+      if (u.fireFlash > 0) u.fireFlash--;
+      if (typeof u.syncLat === 'number' && typeof u.syncLng === 'number') {
+        const d = getDist(u.lat, u.lng, u.syncLat, u.syncLng);
+        if (d > 0.0015 || d < 0.000001) {
+          u.lat = u.syncLat;
+          u.lng = u.syncLng;
+        } else {
+          u.lat += (u.syncLat - u.lat) * 0.28;
+          u.lng += (u.syncLng - u.lng) * 0.28;
+        }
+      }
+    });
+    st.turrets.forEach(t => {
+      if (t.fireFlash > 0) t.fireFlash--;
+    });
+
     if (st.frame % 10 === 0) updateCursor();
     if (typeof applyBattleMapPan === 'function') applyBattleMapPan();
     drawBattle();
