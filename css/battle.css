@@ -163,8 +163,8 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  font-size: 11px;
-  line-height: 1.35;
+  font-size: 12px;
+  line-height: 1.4;
   color: #cbd5e1;
 }
 .uc-counter-line span {
@@ -174,7 +174,7 @@
 .uc-counter-line b {
   color: #e2e8f0;
   font-weight: bold;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 /* 전투 상단 토스트 알림 */
@@ -357,8 +357,8 @@
   right: max(10px, env(safe-area-inset-right));
   z-index: 1000;
   display: grid;
-  grid-template-columns: repeat(5, minmax(66px, 88px));
-  gap: 5px;
+  grid-template-columns: repeat(5, minmax(76px, 100px));
+  gap: 6px;
   padding: 6px;
   background: rgba(9, 14, 26, 0.92);
   border: 1.5px solid rgba(56, 189, 248, 0.7);
@@ -370,7 +370,7 @@
   background: rgba(15, 23, 42, 0.88);
   border: 1.5px solid rgba(56, 189, 248, 0.85);
   color: #fff;
-  padding: 7px 3px 5px;
+  padding: 8px 4px 6px;
   border-radius: 8px;
   font-size: 13px;
   font-weight: 900;
@@ -383,32 +383,32 @@
 }
 .prod-label { display: inline-flex; align-items: center; justify-content: center; gap: 3px; }
 .prod-btn .u-icon { width: 14px; height: 14px; color: #7dd3fc; }
-.prod-btn .cost { display: block; font-size: 11px; color: #facc15; margin-top: 1px; font-weight: bold; }
+.prod-btn .cost { display: block; font-size: 12px; color: #facc15; margin-top: 2px; font-weight: bold; }
 
-/* 버튼 내 상성 카운터 미니 태그 & 실시간 추천 강조 */
+/* 버튼 내 상성 카운터 배지 (확대 가독성) & 실시간 추천 강조 */
 .prod-btn .counter-tag {
   display: block;
-  margin-top: 3px;
-  padding: 1px 3px;
-  border-radius: 4px;
-  font-size: 9.5px;
-  font-weight: 800;
-  letter-spacing: -0.3px;
+  margin-top: 4px;
+  padding: 2px 4px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: -0.2px;
   line-height: 1.25;
-  color: #bae6fd;
-  background: rgba(2, 132, 199, 0.22);
-  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #e0f2fe;
+  background: rgba(2, 132, 199, 0.28);
+  border: 1px solid rgba(56, 189, 248, 0.5);
   white-space: nowrap;
 }
 .prod-btn .counter-tag.tag-def {
   color: #a7f3d0;
-  background: rgba(5, 150, 105, 0.22);
-  border-color: rgba(52, 211, 153, 0.35);
+  background: rgba(5, 150, 105, 0.26);
+  border-color: rgba(52, 211, 153, 0.48);
 }
 .prod-btn .counter-tag.tag-skill {
   color: #fecaca;
-  background: rgba(220, 38, 38, 0.22);
-  border-color: rgba(248, 113, 113, 0.35);
+  background: rgba(220, 38, 38, 0.26);
+  border-color: rgba(248, 113, 113, 0.48);
 }
 
 @keyframes counterRecommendGlow {
@@ -428,7 +428,7 @@
 }
 .prod-btn.counter-recommend .counter-tag {
   color: #fef08a;
-  background: rgba(202, 138, 4, 0.38);
+  background: rgba(202, 138, 4, 0.42);
   border-color: #facc15;
 }
 .prod-btn.counter-recommend::after {
@@ -438,9 +438,9 @@
   right: -4px;
   background: linear-gradient(135deg, #facc15, #f59e0b);
   color: #090e1a;
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 900;
-  padding: 1px 5px;
+  padding: 1px 6px;
   border-radius: 999px;
   border: 1px solid #fef9c3;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
@@ -531,15 +531,16 @@
     bottom: calc(max(6px, env(safe-area-inset-bottom)) + 150px);
   }
   .command-dock {
-    grid-template-columns: repeat(5, minmax(58px, 76px));
+    grid-template-columns: repeat(5, minmax(66px, 86px));
     gap: 4px;
-    padding: 4px;
+    padding: 5px;
     bottom: max(6px, env(safe-area-inset-bottom));
     right: max(8px, env(safe-area-inset-right));
   }
-  .prod-btn { padding: 5px 2px 4px; font-size: 12px; }
-  .prod-btn .counter-tag { font-size: 8.5px; margin-top: 2px; padding: 1px 2px; }
-  .prod-btn.counter-recommend::after { top: -7px; right: -3px; font-size: 8px; padding: 1px 4px; }
+  .prod-btn { padding: 6px 3px 5px; font-size: 12px; }
+  .prod-btn .cost { font-size: 11px; margin-top: 1px; }
+  .prod-btn .counter-tag { font-size: 10px; margin-top: 3px; padding: 2px 3px; }
+  .prod-btn.counter-recommend::after { top: -7px; right: -3px; font-size: 9px; padding: 1px 5px; }
   .zoom-btn { width: 32px; height: 32px; font-size: 18px; }
   .zoom-btn-3d { font-size: 12px; }
 }
