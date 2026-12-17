@@ -1,5 +1,5 @@
 // =========================================================
-// 1:1 PvP 방 매칭, 정복자 긴급 방어 알림, 실시간 전투 상태/명령 동기화, 탈주 부전승 처리
+// 1:1 PvP 방 매칭, 정복자 긴급 방어 알림, 실시간 전투 상태/명령/폭발 동기화, 탈주 부전승 처리
 // =========================================================
 
 // 정복자 방어 알림 & 거절 누적 관리 (서로 다른 도전자 2회 거절 시 3번째 강제 수락)
@@ -10,6 +10,7 @@ const rejectedChallengers = new Set();
 // 도전자 30초 대기 타이머
 let waitCountdownTimer = null;
 let waitingRegionCache = null;
+let nextPvpFxId = 1;
 
 const mpState = {
   active: false,
@@ -259,6 +260,7 @@ function chooseAiBattleAfterWait() {
 // =========================================================
 function startMultiplayerBattleSync() {
   if (!mpState.active || !fbDb || !mpState.roomId) return;
+  nextPvpFxId = 1;
 
   const basePath = `rooms/${mpState.roomId}`;
   mpState.cmdsRef = fbDb.ref(`${basePath}/cmds`);
@@ -341,6 +343,22 @@ function pushHostBattleState(st, winner = null) {
     t.fireFlash > 0 ? 1 : 0
   ]);
 
+  // 공습(1.8)·본진 파괴(2.0) 등 대형 폭발 이펙트를 게스트 화면으로 동기화
+  const bigFx = [];
+  if (Array.isArray(st.explosions)) {
+    st.explosions.forEach(ex => {
+      if (ex.scale >= 1.7 && ex.life >= 12) {
+        if (!ex._pvpFxId) ex._pvpFxId = nextPvpFxId++;
+        bigFx.push([
+          ex._pvpFxId,
+          Number(ex.lat.toFixed(6)),
+          Number(ex.lng.toFixed(6)),
+          Number(ex.scale.toFixed(2))
+        ]);
+      }
+    });
+  }
+
   mpState.stateRef.set({
     pHp: Math.round(st.pBase.hp),
     eHp: Math.round(st.eBase.hp),
@@ -357,6 +375,7 @@ function pushHostBattleState(st, winner = null) {
     },
     units,
     turrets,
+    bigFx,
     winner: winner || null,
     t: Date.now()
   });
@@ -369,6 +388,7 @@ function sendGuestCommand(cmd) {
 
 function stopMultiplayerBattleSync(delayRoomRemove = false) {
   clearWaitCountdown();
+  nextPvpFxId = 1;
   if (mpState.cmdsRef) { mpState.cmdsRef.off(); mpState.cmdsRef = null; }
   if (mpState.stateRef) { mpState.stateRef.off(); mpState.stateRef = null; }
   if (mpState.forfeitRef) { mpState.forfeitRef.off(); mpState.forfeitRef = null; }
