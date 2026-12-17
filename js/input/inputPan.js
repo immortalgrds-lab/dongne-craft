@@ -1,5 +1,5 @@
 // =========================================================
-// 마우스/터치 맵 이동, 관성, 핀치 줌, 드래그 박스 입력, 상황별 커서 및 우클릭 메뉴 차단
+// 마우스/터치 맵 이동, 관성, 핀치 줌, PC·모바일 영역 드래그 선택, 상황별 커서 제어
 // =========================================================
 
 const mapEl = document.getElementById('map');
@@ -89,7 +89,10 @@ function updateCursor(pt) {
   if (isPanningMap) { setMapCursor('cursor-panning'); return; }
   if (battleState.airstrikeArmed) { setMapCursor('cursor-airstrike'); return; }
   if (battleState.turretArmed) { setMapCursor('cursor-turret'); return; }
-  if (dragBox && dragBox.active) { setMapCursor('cursor-box'); return; }
+  if ((dragBox && dragBox.active) || (typeof touchBoxMode !== 'undefined' && touchBoxMode)) {
+    setMapCursor('cursor-box');
+    return;
+  }
 
   const hasUnitsSelected = battleState.selectedUnitIds.length > 0;
   const s = getZoomScale();
@@ -209,6 +212,7 @@ window.addEventListener('mouseup', (e) => {
   if (!dragBox || e.button !== 0) return;
 
   if (dragBox.active && mode === 'battle' && battleState && !battleState.ended) {
+    if (typeof touchBoxMode !== 'undefined') touchBoxMode = false;
     applyDragBoxSelection(dragBox);
     justDragged = true;
     setTimeout(() => { justDragged = false; }, 60);
@@ -232,6 +236,19 @@ mapContainer.addEventListener('touchstart', (e) => {
     const t = mt[0];
     const lx = t.clientX - rect.left;
     const ly = t.clientY - rect.top;
+
+    // 모바일 영역 선택 모드가 켜져 있으면 한 손가락 드래그로 부대 묶기 박스 생성
+    if (typeof touchBoxMode !== 'undefined' && touchBoxMode && !battleState.airstrikeArmed && !battleState.turretArmed) {
+      touchState = {
+        type: 'box',
+        startX: lx, startY: ly,
+        lastX: lx, lastY: ly,
+        moved: false
+      };
+      dragBox = { startX: lx, startY: ly, curX: lx, curY: ly, active: false };
+      return;
+    }
+
     touchState = {
       type: 'pan',
       startX: lx, startY: ly,
@@ -274,6 +291,19 @@ mapContainer.addEventListener('touchmove', (e) => {
     const t = mt[0];
     const lx = t.clientX - rect.left;
     const ly = t.clientY - rect.top;
+
+    if (touchState.type === 'box' && dragBox) {
+      dragBox.curX = lx;
+      dragBox.curY = ly;
+      if (Math.hypot(lx - touchState.startX, ly - touchState.startY) > 6) {
+        touchState.moved = true;
+        dragBox.active = true;
+      }
+      touchState.lastX = lx;
+      touchState.lastY = ly;
+      return;
+    }
+
     const moveThreshold = (battleState.turretArmed || battleState.airstrikeArmed) ? 16 : 8;
     if (!touchState.moved && Math.hypot(lx - touchState.startX, ly - touchState.startY) > moveThreshold) {
       touchState.moved = true;
@@ -306,6 +336,21 @@ mapContainer.addEventListener('touchend', (e) => {
   if (mode !== 'battle' || !battleState || battleState.ended || !touchState) return;
 
   if (e.targetTouches.length === 0) {
+    if (touchState.type === 'box') {
+      if (dragBox && dragBox.active) {
+        if (typeof touchBoxMode !== 'undefined') touchBoxMode = false;
+        applyDragBoxSelection(dragBox);
+      } else if (!touchState.moved) {
+        if (typeof touchBoxMode !== 'undefined') touchBoxMode = false;
+        if (typeof syncRosterButtonStates === 'function') syncRosterButtonStates();
+        handleMobileTap({ x: touchState.startX, y: touchState.startY });
+      }
+      dragBox = null;
+      touchState = null;
+      updateCursor();
+      return;
+    }
+
     if (touchState.type === 'pan' && !touchState.moved) {
       handleMobileTap({ x: touchState.startX, y: touchState.startY });
     } else if (touchState.type === 'pan' && touchState.moved) {

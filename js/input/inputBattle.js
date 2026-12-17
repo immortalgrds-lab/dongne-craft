@@ -1,5 +1,5 @@
 // =========================================================
-// 전투 명령 입력 (유닛·본진 선택, 드래그 박스, 공격/이동, 포탑 건설, 공습, 유닛 생산, 토스트 알림)
+// 전투 명령 입력 (유닛·본진 선택, 영역 드래그 토글, 공격/이동, 포탑 건설, 공습, 유닛 생산, 토스트 알림)
 // =========================================================
 
 let activeRosterGroup = null;
@@ -107,6 +107,11 @@ function syncRosterButtonStates() {
     if (btn) btn.classList.toggle('selected', activeRosterGroup === g);
   });
 
+  const boxBtn = document.getElementById('btnTouchBox');
+  if (boxBtn) {
+    boxBtn.classList.toggle('selected', !!touchBoxMode);
+  }
+
   const isBaseSelected = !!(battleState && battleState.baseSelected);
   const baseBtn = document.getElementById('btnBaseFocus');
   if (baseBtn) {
@@ -122,6 +127,30 @@ function syncRosterButtonStates() {
   }
 }
 
+// 모바일 영역 드래그 선택 모드 토글
+function toggleTouchBoxMode() {
+  if (!battleState || battleState.ended) return;
+
+  touchBoxMode = !touchBoxMode;
+  if (touchBoxMode) {
+    battleState.airstrikeArmed = false;
+    battleState.turretArmed = false;
+    activeRosterGroup = null;
+    document.getElementById('skillBtn')?.classList.remove('armed');
+    document.getElementById('turretBtn')?.classList.remove('armed');
+    playSfx('select');
+    syncRosterButtonStates();
+    showBattleToast('🔲 화면을 드래그해 원하는 부대를 묶어 선택하세요', 'green');
+    updateGuideText(false);
+  } else {
+    dragBox = null;
+    playSfx('click');
+    syncRosterButtonStates();
+    showBattleToast('영역 선택 모드 해제', 'blue');
+    updateGuideText(false);
+  }
+}
+
 function activateIndividualSelect() {
   if (!battleState || battleState.ended) return;
   battleState.baseSelected = false;
@@ -129,6 +158,7 @@ function activateIndividualSelect() {
   battleState.airstrikeArmed = false;
   battleState.turretArmed = false;
   touchBoxMode = false;
+  dragBox = null;
   activeRosterGroup = null;
   lastUnitTap = { kind: null, time: 0 };
 
@@ -203,6 +233,8 @@ function updateGuideText(showToast = true) {
       showBattleToast('🚀 공습할 목표를 터치하세요!', 'red');
     } else if (battleState.turretArmed) {
       showBattleToast('🗼 시야 내 도로를 터치해 포탑 건설!', 'green');
+    } else if (touchBoxMode) {
+      showBattleToast('🔲 화면을 드래그해 원하는 부대를 묶어 선택하세요', 'green');
     } else if (battleState.baseSelected) {
       showBattleToast('🏠 사령부 선택됨 · 업그레이드 / 빈 땅 터치: 집결지', 'blue');
     } else if (battleState.selectedUnitIds.length > 0) {
@@ -296,6 +328,7 @@ function handleMobileTap(clickPt) {
   if (topHitUnit) {
     battleState.baseSelected = false;
     battleState.selectedUnitIds = [topHitUnit.id];
+    touchBoxMode = false;
     activeRosterGroup = null;
     syncRosterButtonStates();
     playSfx(`select_${topHitUnit.kind}`);
@@ -504,6 +537,7 @@ map.on('click', (e) => {
     const pick = hitUnits[0].u;
     battleState.baseSelected = false;
     battleState.selectedUnitIds = [pick.id];
+    touchBoxMode = false;
     activeRosterGroup = null;
     syncRosterButtonStates();
     playSfx(`select_${pick.kind}`);
