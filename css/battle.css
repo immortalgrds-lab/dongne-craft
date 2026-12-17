@@ -1,0 +1,482 @@
+/* =========================================================
+ * 전투 화면 HUD, 상단 승세 그래프, 미니맵, 사령부 업그레이드, 부대/생산 도크
+ * ========================================================= */
+
+/* 아군 사령부 피격 시 화면 가장자리 붉은 경고 */
+@keyframes baseDangerPulse {
+  0%, 100% { opacity: 0.28; }
+  50%      { opacity: 0.9; }
+}
+.base-danger-vignette {
+  position: absolute;
+  inset: 0;
+  z-index: 950;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(circle at center, rgba(239, 68, 68, 0) 52%, rgba(220, 38, 38, 0.42) 86%, rgba(185, 28, 28, 0.72) 100%);
+  box-shadow: inset 0 0 42px rgba(239, 68, 68, 0.68);
+  transition: opacity 0.25s ease;
+}
+.base-danger-vignette.active {
+  animation: baseDangerPulse 0.85s ease-in-out infinite;
+}
+
+/* 전투 상단 HUD (노치 안전 여백 + GPU 프레임 최적화) */
+.battle-top {
+  position: absolute;
+  top: max(8px, env(safe-area-inset-top));
+  left: max(10px, env(safe-area-inset-left));
+  right: max(10px, env(safe-area-inset-right));
+  z-index: 1000;
+  background: rgba(9, 14, 26, 0.92);
+  border: 1.5px solid rgba(56, 189, 248, 0.85);
+  border-radius: 10px;
+  padding: 6px 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+.battle-stats { display: flex; gap: 10px; align-items: center; flex-shrink: 0; }
+.stat-energy { color: #facc15; font-weight: bold; font-size: 15px; }
+
+.battle-rank-badge {
+  font-size: 12px;
+  padding: 3px 9px;
+  gap: 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: default;
+}
+.battle-rank-badge .rank-stars { font-size: 11px; }
+
+/* 상단 아군 vs 적군 승세 막대 그래프 (양 끝 아군/적군 표시) */
+.loss-graph-wrap {
+  flex: 1 1 260px;
+  max-width: 560px;
+  min-width: 210px;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  background: rgba(2, 6, 23, 0.72);
+  border-radius: 10px;
+  border: 1.5px solid rgba(148, 163, 184, 0.48);
+}
+.lg-p { color: #38bdf8; }
+.lg-p b { color: #ffffff; font-size: 14px; }
+.lg-e { color: #f87171; }
+.lg-e b { color: #ffffff; font-size: 14px; }
+.loss-graph-wrap .lg-p,
+.loss-graph-wrap .lg-e {
+  font-size: 13px;
+  font-weight: 900;
+  white-space: nowrap;
+  flex-shrink: 0;
+  line-height: 1;
+  text-shadow: 0 1px 3px #000;
+}
+.loss-graph-bar {
+  position: relative;
+  flex: 1;
+  min-width: 90px;
+  height: 22px;
+  background: #0f172a;
+  border: 2px solid #e2e8f0;
+  border-radius: 999px;
+  overflow: hidden;
+  display: flex;
+  box-shadow: 0 0 12px rgba(0, 0, 0, 0.75), inset 0 2px 5px rgba(0, 0, 0, 0.85);
+}
+.loss-bar-p {
+  height: 100%;
+  background: linear-gradient(180deg, #7dd3fc 0%, #0284c7 55%, #0369a1 100%);
+  border-right: 2.5px solid #ffffff;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.75);
+  transition: width 0.22s ease;
+}
+.loss-bar-e {
+  height: 100%;
+  background: linear-gradient(180deg, #fca5a5 0%, #ef4444 55%, #b91c1c 100%);
+  box-shadow: 0 0 8px rgba(239, 68, 68, 0.75);
+  transition: width 0.22s ease;
+}
+
+.unit-summary-btn {
+  background: rgba(30, 41, 59, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.65);
+  color: #f8fafc;
+  padding: 3px 10px;
+  border-radius: 16px;
+  font-size: 14px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.unit-summary-btn b { font-size: 15px; }
+#pTotal { color: #38bdf8; }
+#eTotal { color: #f87171; }
+
+.exit-btn {
+  background: rgba(220, 38, 38, 0.88);
+  border: 1px solid #f87171;
+  color: #fff;
+  padding: 5px 11px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+/* 병력 상세 팝업 */
+.unit-count-hud {
+  position: absolute;
+  top: calc(max(8px, env(safe-area-inset-top)) + 48px);
+  left: max(10px, env(safe-area-inset-left));
+  z-index: 1050;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1.5px solid #38bdf8;
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 14px;
+  line-height: 1.65;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+.unit-count-hud .u-icon { width: 16px; height: 16px; vertical-align: -3px; }
+.uc-row { display: flex; justify-content: space-between; align-items: center; gap: 14px; }
+.uc-label { font-weight: bold; font-size: 13px; }
+.uc-items { display: flex; align-items: center; gap: 10px; }
+.uc-item { display: inline-flex; align-items: center; gap: 3px; font-size: 15px; }
+.uc-player .u-icon { color: #7dd3fc; }
+.uc-enemy .u-icon  { color: #fca5a5; }
+.uc-player b { color: #38bdf8; font-size: 16px; }
+.uc-enemy b  { color: #f87171; font-size: 16px; }
+
+/* 전투 상단 토스트 알림 */
+.battle-toast {
+  position: absolute;
+  top: calc(max(8px, env(safe-area-inset-top)) + 52px);
+  left: 50%;
+  transform: translateX(-50%) translateY(-10px);
+  z-index: 1200;
+  background: rgba(15, 23, 42, 0.95);
+  border: 2px solid #facc15;
+  color: #fef08a;
+  padding: 7px 16px;
+  border-radius: 24px;
+  font-size: 14px;
+  font-weight: 900;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  box-shadow: 0 4px 18px rgba(250, 204, 21, 0.45);
+}
+.battle-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.battle-toast.toast-blue  { border-color: #38bdf8; color: #bae6fd; box-shadow: 0 4px 18px rgba(56, 189, 248, 0.5); }
+.battle-toast.toast-red   { border-color: #f87171; color: #fecaca; box-shadow: 0 4px 18px rgba(239, 68, 68, 0.55); }
+.battle-toast.toast-green { border-color: #34d399; color: #a7f3d0; box-shadow: 0 4px 18px rgba(52, 211, 153, 0.5); }
+
+/* 우측 줌 & 3D 버튼 */
+.zoom-controls {
+  position: absolute;
+  top: calc(max(8px, env(safe-area-inset-top)) + 52px);
+  right: max(10px, env(safe-area-inset-right));
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.zoom-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1.5px solid rgba(148, 163, 184, 0.65);
+  color: #fff;
+  font-size: 22px;
+  font-weight: 900;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.zoom-btn-3d { font-size: 15px; letter-spacing: -0.5px; }
+.zoom-btn.active { background: rgba(2, 132, 199, 0.88); border-color: #7dd3fc; }
+
+/* 미니맵 & 사령부 업그레이드 패널 */
+.minimap-wrap {
+  position: absolute;
+  bottom: calc(max(10px, env(safe-area-inset-bottom)) + 44px);
+  left: calc(max(10px, env(safe-area-inset-left)) + 116px);
+  z-index: 1050;
+  background: rgba(15, 23, 42, 0.9);
+  border: 2px solid #38bdf8;
+  border-radius: 10px;
+  padding: 4px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.65);
+}
+#minimapCanvas { display: block; width: 128px; height: 128px; border-radius: 7px; cursor: crosshair; }
+.minimap-label { position: absolute; top: 6px; left: 8px; font-size: 10px; font-weight: bold; color: #bae6fd; pointer-events: none; text-shadow: 0 1px 2px #000; }
+
+.base-upgrade-panel {
+  position: absolute;
+  bottom: calc(max(10px, env(safe-area-inset-bottom)) + 44px);
+  left: calc(max(10px, env(safe-area-inset-left)) + 116px);
+  width: 226px;
+  z-index: 1045;
+  background: rgba(15, 23, 42, 0.94);
+  border: 1.5px solid #38bdf8;
+  border-radius: 11px;
+  padding: 6px 7px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.65);
+}
+.minimap-wrap:not(.hidden) ~ .base-upgrade-panel {
+  bottom: calc(max(10px, env(safe-area-inset-bottom)) + 184px);
+}
+.base-upgrade-panel .panel-header {
+  font-size: 11px;
+  margin-bottom: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.upg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.upg-btn {
+  background: linear-gradient(135deg, rgba(30, 58, 138, 0.88), rgba(15, 23, 42, 0.94));
+  border: 1.5px solid #38bdf8;
+  color: #fff;
+  padding: 6px 5px;
+  border-radius: 8px;
+  cursor: pointer;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.upg-top-row { display: flex; justify-content: space-between; align-items: center; width: 100%; }
+.upg-title { font-size: 11px; font-weight: 900; }
+.upg-steps { display: inline-flex; gap: 2px; }
+.upg-pip { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: rgba(148, 163, 184, 0.35); border: 1px solid rgba(255, 255, 255, 0.3); }
+.upg-pip.done { background: #facc15; border-color: #fef08a; box-shadow: 0 0 6px rgba(250, 204, 21, 0.85); }
+.upg-btn .cost { display: block; font-size: 10px; color: #facc15; font-weight: bold; }
+.upg-progress-wrap { width: 100%; height: 5px; background: rgba(15, 23, 42, 0.9); border: 1px solid rgba(148, 163, 184, 0.5); border-radius: 99px; overflow: hidden; margin-top: 2px; }
+.upg-progress-bar { width: 0%; height: 100%; background: linear-gradient(90deg, #f59e0b, #facc15); transition: width 0.08s linear; }
+.upg-bar-def { background: linear-gradient(90deg, #0284c7, #38bdf8); }
+.upg-btn.upgrading { border-color: #facc15; box-shadow: 0 0 12px rgba(250, 204, 21, 0.45); cursor: wait; }
+.upg-btn.completed { background: linear-gradient(135deg, rgba(6, 78, 59, 0.9), rgba(15, 23, 42, 0.95)); border-color: #34d399; opacity: 0.95; cursor: default; }
+.upg-btn.completed .cost { color: #6ee7b7; }
+.upg-btn.disabled:not(.upgrading):not(.completed) { opacity: 0.45; border-color: #475569; cursor: not-allowed; }
+
+/* 좌측 하단 부대 선택 바 */
+.unit-quick-strip {
+  position: absolute;
+  bottom: calc(max(10px, env(safe-area-inset-bottom)) + 44px);
+  left: max(10px, env(safe-area-inset-left));
+  z-index: 1020;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 106px;
+  pointer-events: auto;
+}
+.roster-btn {
+  width: 100%;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1.5px solid #64748b;
+  color: #e2e8f0;
+  padding: 12px 4px;
+  border-radius: 11px;
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: -0.3px;
+  line-height: 1.1;
+  text-align: center;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.4);
+}
+.roster-btn.selected { background: linear-gradient(135deg, #0284c7, #059669); border: 2px solid #fef08a; color: #ffffff; box-shadow: 0 0 14px rgba(52, 211, 153, 0.9); }
+.roster-btn.box-btn.selected { background: linear-gradient(135deg, #16a34a, #0d9488); border-color: #fef08a; color: #ffffff; }
+.roster-btn.clear-btn { background: rgba(15, 23, 42, 0.9); border: 1.5px solid #64748b; color: #e2e8f0; }
+.roster-btn.clear-btn.active { background: linear-gradient(135deg, #dc2626, #b91c1c); border: 2px solid #fef08a; color: #ffffff; box-shadow: 0 0 14px rgba(239, 68, 68, 0.9); }
+
+/* 좌측 하단 도구(미니맵 · 본진) */
+.quick-tools {
+  position: absolute;
+  bottom: max(10px, env(safe-area-inset-bottom));
+  left: max(10px, env(safe-area-inset-left));
+  z-index: 1000;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.quick-btn {
+  background: rgba(15, 23, 42, 0.9);
+  border: 1.5px solid rgba(56, 189, 248, 0.85);
+  color: #e0f2fe;
+  padding: 8px 13px;
+  border-radius: 20px;
+  font-size: 13px;
+  font-weight: bold;
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.4);
+}
+.quick-btn.active { background: rgba(2, 132, 199, 0.94); border-color: #fef08a; color: #fff; }
+
+/* 우측 하단 유닛 생산 & 스킬 도크 */
+.command-dock {
+  position: absolute;
+  bottom: max(10px, env(safe-area-inset-bottom));
+  right: max(10px, env(safe-area-inset-right));
+  z-index: 1000;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(64px, 88px));
+  gap: 5px;
+  padding: 6px;
+  background: rgba(9, 14, 26, 0.92);
+  border: 1.5px solid rgba(56, 189, 248, 0.7);
+  border-radius: 12px;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+.prod-btn {
+  background: rgba(15, 23, 42, 0.88);
+  border: 1.5px solid rgba(56, 189, 248, 0.85);
+  color: #fff;
+  padding: 9px 4px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 900;
+  cursor: pointer;
+  text-align: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+.prod-btn:not(.disabled) {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+.prod-label { display: inline-flex; align-items: center; justify-content: center; gap: 3px; }
+.prod-btn .u-icon { width: 14px; height: 14px; color: #7dd3fc; }
+.prod-btn .cost { display: block; font-size: 11px; color: #facc15; margin-top: 2px; font-weight: bold; }
+
+.turret-btn { background: rgba(6, 78, 59, 0.86); border-color: #34d399; }
+.turret-btn.armed { background: rgba(5, 150, 105, 0.96); border-color: #fef08a; box-shadow: 0 0 14px rgba(52, 211, 153, 0.95); }
+
+/* 공습 쿨타임 충전 게이지 & 사용 가능 강조 */
+@keyframes skillReadyGlow {
+  0%, 100% { box-shadow: 0 0 6px rgba(248, 113, 113, 0.45); border-color: #f87171; }
+  50%      { box-shadow: 0 0 16px rgba(250, 204, 21, 0.92); border-color: #fef08a; }
+}
+.skill-btn {
+  position: relative;
+  overflow: hidden;
+  background: rgba(153, 27, 27, 0.86);
+  border-color: #f87171;
+}
+.skill-btn.armed { background: rgba(239, 68, 68, 0.96); border-color: #fef08a; box-shadow: 0 0 14px rgba(239, 68, 68, 0.95); }
+.skill-btn.recharging {
+  opacity: 0.94;
+  border-color: #64748b;
+  background: linear-gradient(
+    to top,
+    rgba(220, 38, 38, 0.6) 0%,
+    rgba(220, 38, 38, 0.6) var(--cd-pct, 0%),
+    rgba(15, 23, 42, 0.92) var(--cd-pct, 0%),
+    rgba(15, 23, 42, 0.92) 100%
+  );
+  cursor: wait;
+}
+.skill-btn.recharging .cost { color: #fde047; }
+.skill-btn.ready-glow:not(.armed) { animation: skillReadyGlow 1.6s ease-in-out infinite; }
+.prod-btn.disabled { opacity: 0.4; border-color: #475569; cursor: not-allowed; }
+
+/* 모바일 가로 화면 전투 HUD */
+@media (max-height: 520px) {
+  .battle-top { gap: 6px; padding: 5px 8px; font-size: 12px; }
+  .battle-stats { gap: 6px; }
+  .stat-energy { font-size: 13px; }
+  .unit-summary-btn { padding: 2px 7px; font-size: 12px; }
+  .unit-summary-btn b { font-size: 13px; }
+  .battle-rank-badge { font-size: 10px; padding: 2px 6px; gap: 3px; }
+  .battle-rank-badge .rank-stars { font-size: 10px; }
+  .exit-btn { padding: 4px 8px; font-size: 12px; }
+
+  .loss-graph-wrap {
+    flex: 1 1 180px;
+    max-width: none;
+    min-width: 170px;
+    gap: 6px;
+    padding: 3px 7px;
+  }
+  .loss-graph-wrap .lg-p,
+  .loss-graph-wrap .lg-e { font-size: 11px; }
+  .loss-graph-wrap .lg-p b,
+  .loss-graph-wrap .lg-e b { font-size: 12px; }
+  .loss-graph-bar { height: 18px; min-width: 72px; }
+
+  .quick-tools {
+    bottom: max(6px, env(safe-area-inset-bottom));
+    left: max(8px, env(safe-area-inset-left));
+  }
+  .quick-btn { padding: 6px 10px; font-size: 12px; }
+  .unit-quick-strip {
+    bottom: calc(max(6px, env(safe-area-inset-bottom)) + 38px);
+    left: max(8px, env(safe-area-inset-left));
+    gap: 5px;
+    width: 98px;
+  }
+  .roster-btn { padding: 9px 3px; font-size: 14px; }
+  .minimap-wrap {
+    bottom: calc(max(6px, env(safe-area-inset-bottom)) + 38px);
+    left: calc(max(8px, env(safe-area-inset-left)) + 106px);
+  }
+  #minimapCanvas { width: 104px; height: 104px; }
+  .base-upgrade-panel {
+    bottom: calc(max(6px, env(safe-area-inset-bottom)) + 38px);
+    left: calc(max(8px, env(safe-area-inset-left)) + 106px);
+    width: 214px;
+    padding: 5px 6px;
+  }
+  .minimap-wrap:not(.hidden) ~ .base-upgrade-panel {
+    bottom: calc(max(6px, env(safe-area-inset-bottom)) + 150px);
+  }
+  .command-dock {
+    grid-template-columns: repeat(5, minmax(56px, 74px));
+    gap: 4px;
+    padding: 4px;
+    bottom: max(6px, env(safe-area-inset-bottom));
+    right: max(8px, env(safe-area-inset-right));
+  }
+  .prod-btn { padding: 7px 2px; font-size: 12px; }
+  .zoom-btn { width: 32px; height: 32px; font-size: 18px; }
+  .zoom-btn-3d { font-size: 12px; }
+}
+
+/* 모바일 세로 화면 전투 상단 HUD */
+@media (max-width: 768px) and (orientation: portrait) {
+  .battle-top {
+    flex-wrap: wrap;
+    gap: 5px;
+    padding: 5px 8px;
+  }
+  .battle-stats {
+    flex: 1;
+    min-width: 0;
+    flex-wrap: wrap;
+    gap: 5px;
+    font-size: 12px;
+  }
+  .battle-rank-badge { font-size: 10px; padding: 2px 6px; }
+  .battle-rank-badge .rank-stars { font-size: 10px; }
+  .loss-graph-wrap {
+    order: 3;
+    flex: 1 1 100%;
+    max-width: none;
+    padding: 4px 8px;
+  }
+  .loss-graph-bar { height: 20px; }
+}
