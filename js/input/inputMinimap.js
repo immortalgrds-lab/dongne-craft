@@ -96,7 +96,12 @@ minimapCanvas.addEventListener('contextmenu', (e) => {
   if (isPvpGuest()) {
     sendGuestCommand({ type: 'MOVE', unitIds: selectedUnits.map(u => u.id), lat, lng });
   } else {
-    selectedUnits.forEach(u => { u.attackTargetId = null; u.lastChaseNodeId = null; u.forceMove = false; });
+    selectedUnits.forEach(u => {
+      u.attackTargetId = null;
+      u.lastChaseNodeId = null;
+      u.forceMove = false;
+      u.forceMoveUntil = 0;
+    });
     assignGroupRoadTarget(selectedUnits, lat, lng);
   }
   playSfx('move');
