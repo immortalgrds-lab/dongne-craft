@@ -1,5 +1,5 @@
 // =========================================================
-// 공통 유틸리티, 전국 지역 데이터, 유닛/포탑 스펙, 상성 및 로컬 저장
+// 공통 유틸리티, 전국 시청·구청·군청 정밀 좌표 데이터, 유닛/포탑 스펙, 상성 및 로컬 저장
 // =========================================================
 
 function flashBtn(el, cls) {
@@ -22,12 +22,12 @@ const provinces = [
     lat: 37.68, lng: 126.78,
     bounds: [[126.82, 37.45], [127.16, 37.65]],
     subRegions: [
-      { id: 'seoul_gangnam',    shortName: '강남구',   name: '서울 강남구 역삼동',     lat: 37.5006, lng: 127.0365, status: 'online',  owner: '강남불패(군단장)' },
-      { id: 'seoul_seocho',     shortName: '서초구',   name: '서울 서초구 서초동',     lat: 37.4837, lng: 127.0124, status: 'empty',   owner: null },
-      { id: 'seoul_songpa',     shortName: '송파구',   name: '서울 송파구 잠실동',     lat: 37.5133, lng: 127.1001, status: 'waiting', owner: '방장: 잠실타워' },
-      { id: 'seoul_mapo',       shortName: '마포구',   name: '서울 마포구 서교동',     lat: 37.5563, lng: 126.9220, status: 'empty',   owner: null },
-      { id: 'seoul_jongno',     shortName: '종로구',   name: '서울 종로구 세종로',     lat: 37.5720, lng: 126.9794, status: 'offline', owner: '한양지휘관' },
-      { id: 'seoul_yeongdeung', shortName: '영등포구', name: '서울 영등포구 여의도동', lat: 37.5219, lng: 126.9245, status: 'online',  owner: '여의도드론' }
+      { id: 'seoul_gangnam',    shortName: '강남구',   name: '서울 강남구 (강남구청)',     lat: 37.5172, lng: 127.0473, status: 'online',  owner: '강남불패(군단장)' },
+      { id: 'seoul_seocho',     shortName: '서초구',   name: '서울 서초구 (서초구청)',     lat: 37.4836, lng: 127.0327, status: 'empty',   owner: null },
+      { id: 'seoul_songpa',     shortName: '송파구',   name: '서울 송파구 (송파구청)',     lat: 37.5145, lng: 127.1059, status: 'waiting', owner: '방장: 잠실타워' },
+      { id: 'seoul_mapo',       shortName: '마포구',   name: '서울 마포구 (마포구청)',     lat: 37.5663, lng: 126.9016, status: 'empty',   owner: null },
+      { id: 'seoul_jongno',     shortName: '종로구',   name: '서울 종로구 (종로구청)',     lat: 37.5735, lng: 126.9790, status: 'offline', owner: '한양지휘관' },
+      { id: 'seoul_yeongdeung', shortName: '영등포구', name: '서울 영등포구 (영등포구청)', lat: 37.5264, lng: 126.8963, status: 'online',  owner: '여의도드론' }
     ]
   },
   {
@@ -35,11 +35,11 @@ const provinces = [
     lat: 37.16, lng: 127.48,
     bounds: [[126.65, 37.12], [127.35, 37.75]],
     subRegions: [
-      { id: 'gg_suwon',    shortName: '수원시', name: '경기 수원시 영통구',   lat: 37.2596, lng: 127.0465, status: 'empty',   owner: null },
-      { id: 'gg_seongnam', shortName: '성남시', name: '경기 성남시 분당구',   lat: 37.3827, lng: 127.1189, status: 'online',  owner: '판교개발자' },
-      { id: 'gg_yongin',   shortName: '용인시', name: '경기 용인시 수지구',   lat: 37.3222, lng: 127.0977, status: 'waiting', owner: '방장: 용인전차' },
-      { id: 'gg_goyang',   shortName: '고양시', name: '경기 고양시 일산동구', lat: 37.6584, lng: 126.7745, status: 'empty',   owner: null },
-      { id: 'gg_hwaseong', shortName: '화성시', name: '경기 화성시 동탄',     lat: 37.2005, lng: 127.0760, status: 'offline', owner: '동탄사령관' }
+      { id: 'gg_suwon',    shortName: '수원시', name: '경기 수원시 (수원시청)', lat: 37.2636, lng: 127.0286, status: 'empty',   owner: null },
+      { id: 'gg_seongnam', shortName: '성남시', name: '경기 성남시 (성남시청)', lat: 37.4200, lng: 127.1267, status: 'online',  owner: '판교개발자' },
+      { id: 'gg_yongin',   shortName: '용인시', name: '경기 용인시 (용인시청)', lat: 37.2411, lng: 127.1776, status: 'waiting', owner: '방장: 용인전차' },
+      { id: 'gg_goyang',   shortName: '고양시', name: '경기 고양시 (고양시청)', lat: 37.6584, lng: 126.8320, status: 'empty',   owner: null },
+      { id: 'gg_hwaseong', shortName: '화성시', name: '경기 화성시 (화성시청)', lat: 37.1995, lng: 126.8312, status: 'offline', owner: '동탄사령관' }
     ]
   },
   {
@@ -47,11 +47,11 @@ const provinces = [
     lat: 36.3504, lng: 127.3845,
     bounds: [[127.28, 36.26], [127.48, 36.44]],
     subRegions: [
-      { id: 'dj_seo',     shortName: '서구',   name: '대전 서구 둔산동',   lat: 36.3510, lng: 127.3789, status: 'online',  owner: '과학도시(지역 사령관)' },
-      { id: 'dj_yuseong', shortName: '유성구', name: '대전 유성구 봉명동', lat: 36.3568, lng: 127.3435, status: 'empty',   owner: null },
-      { id: 'dj_jung',    shortName: '중구',   name: '대전 중구 은행동',   lat: 36.3286, lng: 127.4272, status: 'waiting', owner: '방장: 성심당' },
-      { id: 'dj_dong',    shortName: '동구',   name: '대전 동구 정동',     lat: 36.3325, lng: 127.4342, status: 'empty',   owner: null },
-      { id: 'dj_daedeok', shortName: '대덕구', name: '대전 대덕구 송촌동', lat: 36.3653, lng: 127.4385, status: 'offline', owner: '대덕지휘관' }
+      { id: 'dj_seo',     shortName: '서구',   name: '대전 서구 (서구청)',     lat: 36.3554, lng: 127.3838, status: 'online',  owner: '과학도시(지역 사령관)' },
+      { id: 'dj_yuseong', shortName: '유성구', name: '대전 유성구 (유성구청)', lat: 36.3622, lng: 127.3561, status: 'empty',   owner: null },
+      { id: 'dj_jung',    shortName: '중구',   name: '대전 중구 (중구청)',     lat: 36.3256, lng: 127.4214, status: 'waiting', owner: '방장: 성심당' },
+      { id: 'dj_dong',    shortName: '동구',   name: '대전 동구 (동구청)',     lat: 36.3120, lng: 127.4549, status: 'empty',   owner: null },
+      { id: 'dj_daedeok', shortName: '대덕구', name: '대전 대덕구 (대덕구청)', lat: 36.3466, lng: 127.4157, status: 'offline', owner: '대덕지휘관' }
     ]
   },
   {
@@ -59,11 +59,11 @@ const provinces = [
     lat: 35.8714, lng: 128.6014,
     bounds: [[128.48, 35.78], [128.72, 35.96]],
     subRegions: [
-      { id: 'dg_jung',    shortName: '중구',   name: '대구 중구 동성로',   lat: 35.8691, lng: 128.5944, status: 'offline', owner: '달구벌제왕(광역 총독)' },
-      { id: 'dg_suseong', shortName: '수성구', name: '대구 수성구 범어동', lat: 35.8588, lng: 128.6306, status: 'online',  owner: '수성못전차' },
-      { id: 'dg_dalseo',  shortName: '달서구', name: '대구 달서구 용산동', lat: 35.8555, lng: 128.5282, status: 'empty',   owner: null },
-      { id: 'dg_dong',    shortName: '동구',   name: '대구 동구 신천동',   lat: 35.8774, lng: 128.6285, status: 'waiting', owner: '방장: 동대구역' },
-      { id: 'dg_buk',     shortName: '북구',   name: '대구 북구 침산동',   lat: 35.8858, lng: 128.5829, status: 'empty',   owner: null }
+      { id: 'dg_jung',    shortName: '중구',   name: '대구 중구 (중구청)',     lat: 35.8693, lng: 128.6062, status: 'offline', owner: '달구벌제왕(광역 총독)' },
+      { id: 'dg_suseong', shortName: '수성구', name: '대구 수성구 (수성구청)', lat: 35.8582, lng: 128.6306, status: 'online',  owner: '수성못전차' },
+      { id: 'dg_dalseo',  shortName: '달서구', name: '대구 달서구 (달서구청)', lat: 35.8299, lng: 128.5326, status: 'empty',   owner: null },
+      { id: 'dg_dong',    shortName: '동구',   name: '대구 동구 (동구청)',     lat: 35.8868, lng: 128.6355, status: 'waiting', owner: '방장: 동대구역' },
+      { id: 'dg_buk',     shortName: '북구',   name: '대구 북구 (북구청)',     lat: 35.8858, lng: 128.5829, status: 'empty',   owner: null }
     ]
   },
   {
@@ -71,11 +71,11 @@ const provinces = [
     lat: 35.1595, lng: 126.8526,
     bounds: [[126.75, 35.08], [126.96, 35.24]],
     subRegions: [
-      { id: 'gj_seo',      shortName: '서구',   name: '광주 서구 치평동',   lat: 35.1520, lng: 126.8513, status: 'empty',   owner: null },
-      { id: 'gj_buk',      shortName: '북구',   name: '광주 북구 용봉동',   lat: 35.1742, lng: 126.9120, status: 'waiting', owner: '방장: 무등산' },
-      { id: 'gj_gwangsan', shortName: '광산구', name: '광주 광산구 월계동', lat: 35.2145, lng: 126.8435, status: 'online',  owner: '첨단드론' },
-      { id: 'gj_dong',     shortName: '동구',   name: '광주 동구 충장로',   lat: 35.1482, lng: 126.9156, status: 'empty',   owner: null },
-      { id: 'gj_nam',      shortName: '남구',   name: '광주 남구 봉선동',   lat: 35.1258, lng: 126.9125, status: 'offline', owner: '빛고을지휘관' }
+      { id: 'gj_seo',      shortName: '서구',   name: '광주 서구 (서구청)',     lat: 35.1519, lng: 126.8895, status: 'empty',   owner: null },
+      { id: 'gj_buk',      shortName: '북구',   name: '광주 북구 (북구청)',     lat: 35.1742, lng: 126.9120, status: 'waiting', owner: '방장: 무등산' },
+      { id: 'gj_gwangsan', shortName: '광산구', name: '광주 광산구 (광산구청)', lat: 35.1396, lng: 126.7936, status: 'online',  owner: '첨단드론' },
+      { id: 'gj_dong',     shortName: '동구',   name: '광주 동구 (동구청)',     lat: 35.1461, lng: 126.9231, status: 'empty',   owner: null },
+      { id: 'gj_nam',      shortName: '남구',   name: '광주 남구 (남구청)',     lat: 35.1329, lng: 126.9025, status: 'offline', owner: '빛고을지휘관' }
     ]
   },
   {
@@ -83,12 +83,12 @@ const provinces = [
     lat: 35.34, lng: 128.00,
     bounds: [[127.72, 34.72], [128.98, 35.42]],
     subRegions: [
-      { id: 'gn_namhae',    shortName: '남해군', name: '경남 남해군 남해읍',   lat: 34.8377, lng: 127.8924, status: 'empty',   owner: null },
-      { id: 'gn_changwon',  shortName: '창원시', name: '경남 창원시 성산구',   lat: 35.2279, lng: 128.6811, status: 'online',  owner: '창원기갑단' },
-      { id: 'gn_jinju',     shortName: '진주시', name: '경남 진주시 충무공동', lat: 35.1800, lng: 128.1076, status: 'waiting', owner: '방장: 남강수호자' },
-      { id: 'gn_geoje',     shortName: '거제시', name: '경남 거제시 고현동',   lat: 34.8806, lng: 128.6211, status: 'empty',   owner: null },
-      { id: 'gn_tongyeong', shortName: '통영시', name: '경남 통영시 무전동',   lat: 34.8544, lng: 128.4332, status: 'empty',   owner: null },
-      { id: 'gn_gimhae',    shortName: '김해시', name: '경남 김해시 내외동',   lat: 35.2285, lng: 128.8894, status: 'offline', owner: '가야사령관' }
+      { id: 'gn_namhae',    shortName: '남해군', name: '경남 남해군 (남해군청)', lat: 34.8377, lng: 127.8924, status: 'empty',   owner: null },
+      { id: 'gn_changwon',  shortName: '창원시', name: '경남 창원시 (창원시청)', lat: 35.2280, lng: 128.6818, status: 'online',  owner: '창원기갑단' },
+      { id: 'gn_jinju',     shortName: '진주시', name: '경남 진주시 (진주시청)', lat: 35.1802, lng: 128.1077, status: 'waiting', owner: '방장: 남강수호자' },
+      { id: 'gn_geoje',     shortName: '거제시', name: '경남 거제시 (거제시청)', lat: 34.8806, lng: 128.6211, status: 'empty',   owner: null },
+      { id: 'gn_tongyeong', shortName: '통영시', name: '경남 통영시 (통영시청)', lat: 34.8544, lng: 128.4332, status: 'empty',   owner: null },
+      { id: 'gn_gimhae',    shortName: '김해시', name: '경남 김해시 (김해시청)', lat: 35.2285, lng: 128.8894, status: 'offline', owner: '가야사령관' }
     ]
   },
   {
@@ -96,12 +96,12 @@ const provinces = [
     lat: 35.02, lng: 129.22,
     bounds: [[128.93, 35.06], [129.22, 35.26]],
     subRegions: [
-      { id: 'bs_haeundae', shortName: '해운대구', name: '부산 해운대구 우동',   lat: 35.1631, lng: 129.1635, status: 'waiting', owner: '방장: 바다사나이' },
-      { id: 'bs_suyeong',  shortName: '수영구',   name: '부산 수영구 광안동',   lat: 35.1532, lng: 129.1186, status: 'empty',   owner: null },
-      { id: 'bs_busanjin', shortName: '부산진구', name: '부산 부산진구 부전동', lat: 35.1578, lng: 129.0591, status: 'online',  owner: '서면전차대' },
-      { id: 'bs_dongnae',  shortName: '동래구',   name: '부산 동래구 온천동',   lat: 35.2048, lng: 129.0837, status: 'empty',   owner: null },
-      { id: 'bs_jung',     shortName: '중구',     name: '부산 중구 남포동',     lat: 35.0979, lng: 129.0306, status: 'offline', owner: '자갈치총독' },
-      { id: 'bs_saha',     shortName: '사하구',   name: '부산 사하구 하단동',   lat: 35.1062, lng: 128.9668, status: 'empty',   owner: null }
+      { id: 'bs_haeundae', shortName: '해운대구', name: '부산 해운대구 (해운대구청)', lat: 35.1631, lng: 129.1636, status: 'waiting', owner: '방장: 바다사나이' },
+      { id: 'bs_suyeong',  shortName: '수영구',   name: '부산 수영구 (수영구청)',     lat: 35.1456, lng: 129.1131, status: 'empty',   owner: null },
+      { id: 'bs_busanjin', shortName: '부산진구', name: '부산 부산진구 (부산진구청)', lat: 35.1628, lng: 129.0532, status: 'online',  owner: '서면전차대' },
+      { id: 'bs_dongnae',  shortName: '동래구',   name: '부산 동래구 (동래구청)',     lat: 35.2048, lng: 129.0837, status: 'empty',   owner: null },
+      { id: 'bs_jung',     shortName: '중구',     name: '부산 중구 (중구청)',         lat: 35.1060, lng: 129.0323, status: 'offline', owner: '자갈치총독' },
+      { id: 'bs_saha',     shortName: '사하구',   name: '부산 사하구 (사하구청)',     lat: 35.1045, lng: 128.9748, status: 'empty',   owner: null }
     ]
   },
   {
@@ -109,8 +109,8 @@ const provinces = [
     lat: 33.38, lng: 126.55,
     bounds: [[126.15, 33.18], [126.95, 33.58]],
     subRegions: [
-      { id: 'jj_jeju',     shortName: '제주시',   name: '제주 제주시 연동',   lat: 33.4890, lng: 126.4983, status: 'waiting', owner: '방장: 한라산드론' },
-      { id: 'jj_seogwipo', shortName: '서귀포시', name: '제주 서귀포시 중문', lat: 33.2541, lng: 126.4250, status: 'empty',   owner: null }
+      { id: 'jj_jeju',     shortName: '제주시',   name: '제주 제주시 (제주시청)',     lat: 33.4996, lng: 126.5312, status: 'waiting', owner: '방장: 한라산드론' },
+      { id: 'jj_seogwipo', shortName: '서귀포시', name: '제주 서귀포시 (서귀포시청)', lat: 33.2541, lng: 126.5601, status: 'empty',   owner: null }
     ]
   }
 ];
