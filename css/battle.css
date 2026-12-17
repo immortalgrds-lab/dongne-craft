@@ -1,5 +1,5 @@
 /* =========================================================
- * 전투 화면 HUD, 상단 승세 그래프, 미니맵, 사령부 업그레이드, 부대/생산 도크, 상성 가이드
+ * 전투 화면 HUD, 상단 승세 그래프, 미니맵, 사령부 업그레이드, 부대/생산 도크
  * ========================================================= */
 
 /* 아군 사령부 피격 시 화면 가장자리 붉은 경고 */
@@ -350,15 +350,15 @@
 }
 .quick-btn.active { background: rgba(2, 132, 199, 0.94); border-color: #fef08a; color: #fff; }
 
-/* 우측 하단 유닛 생산 & 스킬 도크 */
+/* 우측 하단 유닛 생산 & 스킬 도크 (원래 크기·높이 복원) */
 .command-dock {
   position: absolute;
   bottom: max(10px, env(safe-area-inset-bottom));
   right: max(10px, env(safe-area-inset-right));
   z-index: 1000;
   display: grid;
-  grid-template-columns: repeat(5, minmax(76px, 100px));
-  gap: 6px;
+  grid-template-columns: repeat(5, minmax(64px, 88px));
+  gap: 5px;
   padding: 6px;
   background: rgba(9, 14, 26, 0.92);
   border: 1.5px solid rgba(56, 189, 248, 0.7);
@@ -366,11 +366,10 @@
   box-shadow: 0 6px 22px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 .prod-btn {
-  position: relative;
   background: rgba(15, 23, 42, 0.88);
   border: 1.5px solid rgba(56, 189, 248, 0.85);
   color: #fff;
-  padding: 8px 4px 6px;
+  padding: 9px 4px;
   border-radius: 8px;
   font-size: 13px;
   font-weight: 900;
@@ -383,70 +382,7 @@
 }
 .prod-label { display: inline-flex; align-items: center; justify-content: center; gap: 3px; }
 .prod-btn .u-icon { width: 14px; height: 14px; color: #7dd3fc; }
-.prod-btn .cost { display: block; font-size: 12px; color: #facc15; margin-top: 2px; font-weight: bold; }
-
-/* 버튼 내 상성 카운터 배지 (확대 가독성) & 실시간 추천 강조 */
-.prod-btn .counter-tag {
-  display: block;
-  margin-top: 4px;
-  padding: 2px 4px;
-  border-radius: 5px;
-  font-size: 11px;
-  font-weight: 900;
-  letter-spacing: -0.2px;
-  line-height: 1.25;
-  color: #e0f2fe;
-  background: rgba(2, 132, 199, 0.28);
-  border: 1px solid rgba(56, 189, 248, 0.5);
-  white-space: nowrap;
-}
-.prod-btn .counter-tag.tag-def {
-  color: #a7f3d0;
-  background: rgba(5, 150, 105, 0.26);
-  border-color: rgba(52, 211, 153, 0.48);
-}
-.prod-btn .counter-tag.tag-skill {
-  color: #fecaca;
-  background: rgba(220, 38, 38, 0.26);
-  border-color: rgba(248, 113, 113, 0.48);
-}
-
-@keyframes counterRecommendGlow {
-  0%, 100% {
-    border-color: #facc15;
-    box-shadow: 0 0 8px rgba(250, 204, 21, 0.6), inset 0 0 8px rgba(250, 204, 21, 0.16);
-  }
-  50% {
-    border-color: #fef08a;
-    box-shadow: 0 0 18px rgba(250, 204, 21, 0.95), inset 0 0 12px rgba(250, 204, 21, 0.28);
-  }
-}
-.prod-btn.counter-recommend {
-  border-color: #facc15;
-  background: linear-gradient(180deg, rgba(113, 63, 18, 0.52), rgba(15, 23, 42, 0.94));
-  animation: counterRecommendGlow 1.35s ease-in-out infinite;
-}
-.prod-btn.counter-recommend .counter-tag {
-  color: #fef08a;
-  background: rgba(202, 138, 4, 0.42);
-  border-color: #facc15;
-}
-.prod-btn.counter-recommend::after {
-  content: '추천';
-  position: absolute;
-  top: -8px;
-  right: -4px;
-  background: linear-gradient(135deg, #facc15, #f59e0b);
-  color: #090e1a;
-  font-size: 10px;
-  font-weight: 900;
-  padding: 1px 6px;
-  border-radius: 999px;
-  border: 1px solid #fef9c3;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
-  pointer-events: none;
-  z-index: 5;
-}
+.prod-btn .cost { display: block; font-size: 11px; color: #facc15; margin-top: 2px; font-weight: bold; }
 
 .turret-btn { background: rgba(6, 78, 59, 0.86); border-color: #34d399; }
 .turret-btn.armed { background: rgba(5, 150, 105, 0.96); border-color: #fef08a; box-shadow: 0 0 14px rgba(52, 211, 153, 0.95); }
@@ -478,7 +414,6 @@
 .skill-btn.recharging .cost { color: #fde047; }
 .skill-btn.ready-glow:not(.armed) { animation: skillReadyGlow 1.6s ease-in-out infinite; }
 .prod-btn.disabled { opacity: 0.4; border-color: #475569; cursor: not-allowed; }
-.prod-btn.disabled.counter-recommend { opacity: 0.62; }
 
 /* 모바일 가로 화면 전투 HUD */
 @media (max-height: 520px) {
@@ -531,16 +466,13 @@
     bottom: calc(max(6px, env(safe-area-inset-bottom)) + 150px);
   }
   .command-dock {
-    grid-template-columns: repeat(5, minmax(66px, 86px));
+    grid-template-columns: repeat(5, minmax(56px, 74px));
     gap: 4px;
-    padding: 5px;
+    padding: 4px;
     bottom: max(6px, env(safe-area-inset-bottom));
     right: max(8px, env(safe-area-inset-right));
   }
-  .prod-btn { padding: 6px 3px 5px; font-size: 12px; }
-  .prod-btn .cost { font-size: 11px; margin-top: 1px; }
-  .prod-btn .counter-tag { font-size: 10px; margin-top: 3px; padding: 2px 3px; }
-  .prod-btn.counter-recommend::after { top: -7px; right: -3px; font-size: 9px; padding: 1px 5px; }
+  .prod-btn { padding: 7px 2px; font-size: 12px; }
   .zoom-btn { width: 32px; height: 32px; font-size: 18px; }
   .zoom-btn-3d { font-size: 12px; }
 }
