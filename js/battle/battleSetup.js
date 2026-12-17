@@ -1,5 +1,5 @@
 // =========================================================
-// 청사 위치 탐색, 2초 랜드마크 알림, 사령부 대칭 이격 배치, 고층 건물 스캔, 전투 시작
+// 청사 위치 정밀 고정, 2초 랜드마크 알림, 사령부 대칭 이격 배치, 고층 건물 스캔, 전투 시작
 // =========================================================
 
 // 랜드마크 명칭을 시청·구청·군청 단위로 통일
@@ -48,12 +48,12 @@ function getGeoFeatureCenter(geom) {
   return cnt > 0 ? { lng: sumLng / cnt, lat: sumLat / cnt } : null;
 }
 
-// 벡터맵에서 실제 시청·구청·군청 청사 좌표를 탐색하고, 없으면 region 기본 청사 좌표 사용
+// 보정된 청사 좌표(region.lat/lng) 반경 250m 안에서 일치하는 청사 POI가 있으면 미세 스냅, 없으면 청사 좌표 그대로 고정
 function findGovernmentOfficeLocation(mapInstance, region, landmarkName) {
   const fallback = { lat: region.lat, lng: region.lng };
   if (!mapInstance || typeof mapInstance.queryRenderedFeatures !== 'function') return fallback;
 
-  const excludeRe = /(역|정류장|주차장|별관|어린이집|보건소|경찰서|소방서|우체국|교육청|세무서|출장소|주민센터|행정복지센터|면사무소|읍사무소|동사무소)/;
+  const excludeRe = /(역|정류장|주차장|별관|어린이집|보건소|경찰서|소방서|우체국|교육청|세무서|출장소|주민센터|행정복지센터|면사무소|읍사무소|동사무소|의회|법원|검찰청|도청)/;
   const shortCore = landmarkName.replace(/(시청|구청|군청)$/, '');
   let best = null;
   let bestScore = -Infinity;
@@ -65,7 +65,7 @@ function findGovernmentOfficeLocation(mapInstance, region, landmarkName) {
       const nameStr = String(p['name:ko'] || p.name_ko || p.name || '').trim();
       const cls = String(p.class || p.subclass || p.amenity || p.office || '').toLowerCase();
 
-      const isTownhallClass = (cls === 'townhall' || cls === 'government');
+      const isTownhallClass = (cls === 'townhall');
       const hasExactName = nameStr.length > 0 && nameStr.includes(landmarkName);
       const hasCoreOffice = shortCore.length >= 2 && nameStr.includes(shortCore) && /(시청|구청|군청)/.test(nameStr);
 
@@ -76,7 +76,9 @@ function findGovernmentOfficeLocation(mapInstance, region, landmarkName) {
       if (!pt) continue;
 
       const dist = getDist(region.lat, region.lng, pt.lat, pt.lng);
-      if (dist > 0.012) continue;
+      // 이름 일치 시 반경 ~250m, townhall 클래스만 일치 시 반경 ~100m 이내만 미세 스냅 허용
+      const maxAllowDist = (hasExactName || hasCoreOffice) ? 0.0025 : 0.0010;
+      if (dist > maxAllowDist) continue;
 
       let score = 0;
       if (hasExactName) score += 100;
@@ -84,7 +86,7 @@ function findGovernmentOfficeLocation(mapInstance, region, landmarkName) {
       else if (isTownhallClass) score += 55;
 
       if (f.geometry.type === 'Point') score += 10;
-      score -= dist * 4000;
+      score -= dist * 8000;
 
       if (score > bestScore) {
         bestScore = score;
