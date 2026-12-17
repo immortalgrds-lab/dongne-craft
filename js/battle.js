@@ -1,17 +1,99 @@
 // =========================================================
-// RTS 전투 루프 (전차·유닛 투사체 목표 추적 및 공중/지상 명중 보정 + 대칭 이격 배치 + 도로 전용 이동 + 이동 중 교전)
+// RTS 전투 루프 (시청·구청·군청 청사 위치 고정 + 2초 랜드마크 강조 알림 + 대칭 이격 배치 + 도로 전용 이동 + 투사체 추적)
 // =========================================================
 
+// 랜드마크 명칭을 시청·구청·군청 단위로 통일
 function getLandmarkName(region) {
-  if (!region) return '행정복지센터';
-  if (region.id === 'gn_changwon') return '경남도청';
-  if (region.id === 'gg_suwon') return '경기도청';
-  if (region.id === 'jj_jeju') return '제주도청';
-
-  const s = region.shortName || '';
+  if (!region) return '시청';
+  const s = (region.shortName || '').trim();
   if (s.endsWith('시') || s.endsWith('군') || s.endsWith('구')) return `${s}청`;
-  if (s.endsWith('읍') || s.endsWith('면')) return `${s}사무소`;
-  return `${s} 행정복지센터`;
+  const full = (region.name || '').trim();
+  const matches = full.match(/([가-힣]+(?:시|군|구))(?:\s|$)/g);
+  if (matches && matches.length > 0) {
+    return `${matches[matches.length - 1].trim()}청`;
+  }
+  return `${s || full || '지역'}청`;
+}
+
+// 랜드마크 위치에 2초간(2000ms) 눈에 띄는 알림 예약
+function triggerLandmarkAlert(st, text, subText = '', tone = 'gold') {
+  if (!st) return;
+  st.landmarkAlert = {
+    text,
+    subText,
+    tone,
+    createdAt: performance.now(),
+    durationMs: 2000
+  };
+}
+
+// 벡터맵 Feature 중심 좌표 추출
+function getGeoFeatureCenter(geom) {
+  if (!geom || !geom.coordinates) return null;
+  if (geom.type === 'Point') {
+    return { lng: geom.coordinates[0], lat: geom.coordinates[1] };
+  }
+  let sumLng = 0, sumLat = 0, cnt = 0;
+  const walk = (arr) => {
+    if (!Array.isArray(arr) || arr.length === 0) return;
+    if (typeof arr[0] === 'number' && typeof arr[1] === 'number') {
+      sumLng += arr[0];
+      sumLat += arr[1];
+      cnt++;
+    } else {
+      for (let i = 0; i < arr.length; i++) walk(arr[i]);
+    }
+  };
+  walk(geom.coordinates);
+  return cnt > 0 ? { lng: sumLng / cnt, lat: sumLat / cnt } : null;
+}
+
+// 벡터맵에서 실제 시청·구청·군청 청사 좌표를 탐색하고, 없으면 region 기본 청사 좌표 사용
+function findGovernmentOfficeLocation(mapInstance, region, landmarkName) {
+  const fallback = { lat: region.lat, lng: region.lng };
+  if (!mapInstance || typeof mapInstance.queryRenderedFeatures !== 'function') return fallback;
+
+  const excludeRe = /(역|정류장|주차장|별관|어린이집|보건소|경찰서|소방서|우체국|교육청|세무서|출장소|주민센터|행정복지센터|면사무소|읍사무소|동사무소)/;
+  const shortCore = landmarkName.replace(/(시청|구청|군청)$/, '');
+  let best = null;
+  let bestScore = -Infinity;
+
+  try {
+    const features = mapInstance.queryRenderedFeatures();
+    for (const f of features) {
+      const p = f.properties || {};
+      const nameStr = String(p['name:ko'] || p.name_ko || p.name || '').trim();
+      const cls = String(p.class || p.subclass || p.amenity || p.office || '').toLowerCase();
+
+      const isTownhallClass = (cls === 'townhall' || cls === 'government');
+      const hasExactName = nameStr.length > 0 && nameStr.includes(landmarkName);
+      const hasCoreOffice = shortCore.length >= 2 && nameStr.includes(shortCore) && /(시청|구청|군청)/.test(nameStr);
+
+      if (!isTownhallClass && !hasExactName && !hasCoreOffice) continue;
+      if (nameStr && excludeRe.test(nameStr)) continue;
+
+      const pt = getGeoFeatureCenter(f.geometry);
+      if (!pt) continue;
+
+      const dist = getDist(region.lat, region.lng, pt.lat, pt.lng);
+      if (dist > 0.012) continue;
+
+      let score = 0;
+      if (hasExactName) score += 100;
+      else if (hasCoreOffice) score += 80;
+      else if (isTownhallClass) score += 55;
+
+      if (f.geometry.type === 'Point') score += 10;
+      score -= dist * 4000;
+
+      if (score > bestScore) {
+        bestScore = score;
+        best = pt;
+      }
+    }
+  } catch (e) {}
+
+  return best || fallback;
 }
 
 const STANDARD_AI = {
@@ -296,10 +378,29 @@ function applyHostStateOnGuest(snap) {
   }
 
   if (snap.lm) {
+    const prevOwner = st.landmark.owner;
+    const prevContested = st.landmark.contested;
     st.landmark.owner = snap.lm.owner === 'player' ? 'enemy' : (snap.lm.owner === 'enemy' ? 'player' : 'neutral');
     st.landmark.progress = -(snap.lm.progress || 0);
     st.landmark.contested = !!snap.lm.contested;
     st.landmark.empty = !!snap.lm.empty;
+
+    if (st.landmark.owner !== prevOwner) {
+      if (st.landmark.owner === 'player') {
+        playSfx('spawn');
+        triggerLandmarkAlert(st, `🚩 ${st.landmark.name} 아군 점령!`, '⚡ 에너지 획득 2배 발동', 'player');
+      } else if (st.landmark.owner === 'enemy') {
+        triggerLandmarkAlert(st, `🚨 ${st.landmark.name} 적군 점령!`, '적군 자원 2배 · 탈환 필요', 'enemy');
+      } else {
+        triggerLandmarkAlert(st, `🏳️ ${st.landmark.name} 점령 해제`, '중립 상태로 전환됨', 'neutral');
+      }
+    } else if (!prevContested && st.landmark.contested) {
+      const now = performance.now();
+      if (!st.lastLandmarkContestAlertAt || now - st.lastLandmarkContestAlertAt > 4500) {
+        st.lastLandmarkContestAlertAt = now;
+        triggerLandmarkAlert(st, `⚔️ ${st.landmark.name} 교전 발생!`, '청사 쟁탈전 진행 중', 'contest');
+      }
+    }
   }
 
   st.units = (snap.units || []).map(arr => {
@@ -438,37 +539,39 @@ function clampGroundPointToRoad(roadGraph, lat, lng, maxOffset = GROUND_ROAD_MAX
   };
 }
 
-// 랜드마크를 도로망 정중앙에 두고, 아군·적군 사령부를 연결 도로망 내 '최대한 멀리' 공평한 대칭 거리로 배치
-function selectFairBattleSites(roadGraph, region) {
+// 랜드마크를 반드시 시청·구청·군청 청사 위치(officePos)에 고정하고, 그 기준으로 아군·적군 사령부를 최대한 멀리 대칭 배치
+function selectFairBattleSites(roadGraph, region, officePos) {
   const MAX_DIST = 0.0072;
 
   const mainNodes = getLargestRoadComponent(roadGraph);
   const pool = mainNodes.length >= 10 ? mainNodes : roadGraph.nodes;
 
-  let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
-  pool.forEach(n => {
-    if (n.lat < minLat) minLat = n.lat;
-    if (n.lat > maxLat) maxLat = n.lat;
-    if (n.lng < minLng) minLng = n.lng;
-    if (n.lng > maxLng) maxLng = n.lng;
-  });
-  const centerLat = (minLat + maxLat) * 0.5;
-  const centerLng = (minLng + maxLng) * 0.5;
+  const lmLat = officePos ? officePos.lat : region.lat;
+  const lmLng = officePos ? officePos.lng : region.lng;
 
-  let lNode = pool[0];
-  let bestCenterD = Infinity;
+  // 청사 바로 앞 연결 도로 노드(경로 탐색·점령 판정 보조용)
+  let lRoadNode = pool[0];
+  let bestRoadD = Infinity;
   for (const n of pool) {
-    const d = getDist(centerLat, centerLng, n.lat, n.lng);
-    if (d < bestCenterD) { bestCenterD = d; lNode = n; }
+    const d = getDist(lmLat, lmLng, n.lat, n.lng);
+    if (d < bestRoadD) { bestRoadD = d; lRoadNode = n; }
   }
+
+  const landmarkSite = {
+    id: lRoadNode.id,
+    lat: lmLat,
+    lng: lmLng,
+    roadLat: lRoadNode.lat,
+    roadLng: lRoadNode.lng
+  };
 
   const pickFarthestFairPair = (minDist, minLatGap, maxDiffRatio) => {
     const southCands = [];
     const northCands = [];
     for (const n of pool) {
-      const d = getDist(lNode.lat, lNode.lng, n.lat, n.lng);
+      const d = getDist(lmLat, lmLng, n.lat, n.lng);
       if (d < minDist || d > MAX_DIST) continue;
-      const dLat = n.lat - lNode.lat;
+      const dLat = n.lat - lmLat;
       if (dLat <= -minLatGap) southCands.push({ node: n, dist: d });
       else if (dLat >= minLatGap) northCands.push({ node: n, dist: d });
     }
@@ -483,11 +586,11 @@ function selectFairBattleSites(roadGraph, region) {
     let bestScore = -Infinity;
 
     for (const s of topSouth) {
-      const svx = (s.node.lng - lNode.lng) * 0.82;
-      const svy = s.node.lat - lNode.lat;
+      const svx = (s.node.lng - lmLng) * 0.82;
+      const svy = s.node.lat - lmLat;
       for (const n of topNorth) {
-        const nvx = (n.node.lng - lNode.lng) * 0.82;
-        const nvy = n.node.lat - lNode.lat;
+        const nvx = (n.node.lng - lmLng) * 0.82;
+        const nvy = n.node.lat - lmLat;
         const cosAng = (svx * nvx + svy * nvy) / (s.dist * n.dist);
         if (cosAng > -0.68) continue;
 
@@ -513,7 +616,7 @@ function selectFairBattleSites(roadGraph, region) {
 
   if (bestPair) {
     return {
-      landmarkNode: lNode,
+      landmarkSite,
       southSite: { id: bestPair.south.id, lat: bestPair.south.lat, lng: bestPair.south.lng },
       northSite: { id: bestPair.north.id, lat: bestPair.north.lat, lng: bestPair.north.lng }
     };
@@ -522,13 +625,13 @@ function selectFairBattleSites(roadGraph, region) {
   let bestS = pool[0], bestN = pool[pool.length - 1];
   let maxDS = -1, maxDN = -1;
   for (const n of pool) {
-    const d = getDist(lNode.lat, lNode.lng, n.lat, n.lng);
-    if (n.lat <= lNode.lat && d > maxDS) { maxDS = d; bestS = n; }
-    if (n.lat >= lNode.lat && d > maxDN) { maxDN = d; bestN = n; }
+    const d = getDist(lmLat, lmLng, n.lat, n.lng);
+    if (n.lat <= lmLat && d > maxDS) { maxDS = d; bestS = n; }
+    if (n.lat >= lmLat && d > maxDN) { maxDN = d; bestN = n; }
   }
 
   return {
-    landmarkNode: lNode,
+    landmarkSite,
     southSite: { id: bestS.id, lat: bestS.lat, lng: bestS.lng },
     northSite: { id: bestN.id, lat: bestN.lat, lng: bestN.lng }
   };
@@ -668,17 +771,19 @@ function startBattle(region) {
       return;
     }
 
-    const { landmarkNode: lNode, southSite, northSite } = selectFairBattleSites(roadGraph, region);
+    const landmarkName = getLandmarkName(region);
+    const officePos = findGovernmentOfficeLocation(map, region, landmarkName);
+    const { landmarkSite, southSite, northSite } = selectFairBattleSites(roadGraph, region, officePos);
 
     const isGuest = (typeof isPvpGuest === 'function' && isPvpGuest());
     const playerOnTop = isGuest ? true : (Math.random() < 0.5);
     const pNode = playerOnTop ? northSite : southSite;
     const eNode = playerOnTop ? southSite : northSite;
 
-    const bMinLat = Math.min(pNode.lat, eNode.lat, lNode.lat) - 0.0012;
-    const bMaxLat = Math.max(pNode.lat, eNode.lat, lNode.lat) + 0.0012;
-    const bMinLng = Math.min(pNode.lng, eNode.lng, lNode.lng) - 0.0014;
-    const bMaxLng = Math.max(pNode.lng, eNode.lng, lNode.lng) + 0.0014;
+    const bMinLat = Math.min(pNode.lat, eNode.lat, landmarkSite.lat) - 0.0012;
+    const bMaxLat = Math.max(pNode.lat, eNode.lat, landmarkSite.lat) + 0.0012;
+    const bMinLng = Math.min(pNode.lng, eNode.lng, landmarkSite.lng) - 0.0014;
+    const bMaxLng = Math.max(pNode.lng, eNode.lng, landmarkSite.lng) + 0.0014;
 
     const cLat = (bMinLat + bMaxLat) / 2;
     const cLng = (bMinLng + bMaxLng) / 2;
@@ -697,8 +802,16 @@ function startBattle(region) {
     const pBase = { team: 'player', nodeId: pNode.id, lat: pNode.lat, lng: pNode.lng, hp: 850, maxHp: 850 };
     const eBase = { team: 'enemy',  nodeId: eNode.id, lat: eNode.lat, lng: eNode.lng, hp: 850, maxHp: 850, discovered: false };
     const landmark = {
-      nodeId: lNode.id, lat: lNode.lat, lng: lNode.lng, name: getLandmarkName(region),
-      owner: 'neutral', progress: 0, contested: false, empty: true
+      nodeId: landmarkSite.id,
+      lat: landmarkSite.lat,
+      lng: landmarkSite.lng,
+      roadLat: landmarkSite.roadLat,
+      roadLng: landmarkSite.roadLng,
+      name: landmarkName,
+      owner: 'neutral',
+      progress: 0,
+      contested: false,
+      empty: true
     };
 
     document.getElementById('loadingModal').classList.add('hidden');
@@ -729,6 +842,9 @@ function startBattle(region) {
       enemyAirstrikeCd: 0,
       turretArmed: false,
       guestSyncedBaseCam: false,
+      landmarkAlert: null,
+      landmarkIntroShown: false,
+      lastLandmarkContestAlertAt: 0,
       lastPBaseHp: pBase.hp,
       baseDangerTimer: 0,
       lastBaseWarnToast: 0,
@@ -774,7 +890,7 @@ function startBattle(region) {
       btn3D.textContent = '3D';
     }
     map.easeTo({
-      center: [pBase.lng * 0.80 + lNode.lng * 0.20, pBase.lat * 0.80 + lNode.lat * 0.20],
+      center: [pBase.lng * 0.80 + landmarkSite.lng * 0.20, pBase.lat * 0.80 + landmarkSite.lat * 0.20],
       zoom: 15.4, pitch: defaultPitch,
       padding: { top: 56, bottom: 90, left: 40, right: 40 },
       duration: 750
@@ -1211,9 +1327,15 @@ function battleLoop() {
 
   if (!isPvpHost && st.frame % STANDARD_AI.thinkInterval === 0) runEnemyAI(st);
 
+  // 청사 위치 또는 청사 바로 앞 도로에 주둔한 유닛을 모두 점령 인원으로 인정
+  const prevContested = st.landmark.contested;
   let pNear = 0, eNear = 0;
   st.units.forEach(u => {
-    if (getDist(u.lat, u.lng, st.landmark.lat, st.landmark.lng) < 0.00052) {
+    const dOffice = getDist(u.lat, u.lng, st.landmark.lat, st.landmark.lng);
+    const dRoad = (typeof st.landmark.roadLat === 'number')
+      ? getDist(u.lat, u.lng, st.landmark.roadLat, st.landmark.roadLng)
+      : Infinity;
+    if (dOffice < 0.00062 || dRoad < 0.00048) {
       if (u.team === 'player') pNear++;
       else eNear++;
     }
@@ -1237,11 +1359,22 @@ function battleLoop() {
   if (st.landmark.owner !== prevOwner) {
     if (st.landmark.owner === 'player') {
       playSfx('spawn');
-      st.effects.push({ lat: st.landmark.lat, lng: st.landmark.lng, color: '#38bdf8', r: 14, maxR: 60, alpha: 1 });
+      st.effects.push({ lat: st.landmark.lat, lng: st.landmark.lng, color: '#38bdf8', r: 14, maxR: 65, alpha: 1 });
+      triggerLandmarkAlert(st, `🚩 ${st.landmark.name} 아군 점령!`, '⚡ 에너지 획득 2배 발동', 'player');
     } else if (st.landmark.owner === 'enemy') {
-      st.effects.push({ lat: st.landmark.lat, lng: st.landmark.lng, color: '#ef4444', r: 14, maxR: 60, alpha: 1 });
+      st.effects.push({ lat: st.landmark.lat, lng: st.landmark.lng, color: '#ef4444', r: 14, maxR: 65, alpha: 1 });
+      triggerLandmarkAlert(st, `🚨 ${st.landmark.name} 적군 점령!`, '적군 자원 2배 · 탈환 필요', 'enemy');
+    } else {
+      st.effects.push({ lat: st.landmark.lat, lng: st.landmark.lng, color: '#facc15', r: 12, maxR: 52, alpha: 1 });
+      triggerLandmarkAlert(st, `🏳️ ${st.landmark.name} 점령 해제`, '중립 상태로 전환됨', 'neutral');
     }
     updateBattleHUD();
+  } else if (!prevContested && st.landmark.contested) {
+    const now = performance.now();
+    if (!st.lastLandmarkContestAlertAt || now - st.lastLandmarkContestAlertAt > 4500) {
+      st.lastLandmarkContestAlertAt = now;
+      triggerLandmarkAlert(st, `⚔️ ${st.landmark.name} 교전 발생!`, '청사 쟁탈전 진행 중', 'contest');
+    }
   }
 
   const playerAtkMult = 1 + st.upgrades.atk * 0.15;
@@ -1319,7 +1452,6 @@ function battleLoop() {
       }
     }
 
-    // 이동 중이든 정지 중이든 사거리 안에 적이 있으면 즉시 교전 후 남은 최종 목적지로 이동
     if (!target) {
       let minDist = u.range;
       const enemyBase = u.team === 'player' ? st.eBase : st.pBase;

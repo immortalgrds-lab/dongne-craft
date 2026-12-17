@@ -1,5 +1,5 @@
 // =========================================================
-// 와이드 뷰포트 2.5D 캔버스 (전차 직선 포탄 + 공중 전투기 실시간 추적 명중 + 사령부 50% 축소 + 반투명 랜드마크)
+// 와이드 뷰포트 2.5D 캔버스 (랜드마크 상시 글자 제거 + 2초간 눈에 띄는 랜드마크 팝업 알림 + 전차 직선/공중 추적 명중)
 // =========================================================
 
 const viewportEl = document.getElementById('gameViewport');
@@ -174,7 +174,6 @@ function drawMinimap() {
   const w = minimapCanvas.width;
   const h = minimapCanvas.height;
 
-  // 정적 도로망 배경은 전투당 1회만 오프스크린에 캐싱
   if (cachedMinimapGraph !== st.roadGraph || minimapRoadCanvas.width !== w || minimapRoadCanvas.height !== h) {
     cachedMinimapGraph = st.roadGraph;
     minimapRoadCanvas.width = w;
@@ -288,44 +287,138 @@ function drawLandmarkZone(lm, pt, scale, squashY) {
   ctx.restore();
 }
 
-// 랜드마크 점령 안내글 (유닛보다 먼저 바닥 레이어에 그려져 모든 유닛이 항상 안내글 위로 표시됨)
-function drawLandmarkLabel(lm, pt, scale, tilt) {
-  const isPlayer = lm.owner === 'player';
-  const isEnemy = lm.owner === 'enemy';
-  const accent = isPlayer ? '#38bdf8' : (isEnemy ? '#ef4444' : '#facc15');
+// 랜드마크 위 2초간 눈에 띄는 팝업 알림 (평소에는 완전 비표시, 최초 확인·점령·해제·교전 순간에만 2초 표시)
+function drawLandmarkAlert(st, pt, scale, tilt, squashY) {
+  if (!st || !st.landmark) return;
 
-  const plinthH = 5 * tilt;
-  const hallH = 19 * tilt;
-  const poleH = 22 * tilt + 6;
-  const poleTopY = -plinthH - hallH - poleH;
-
-  const lmName = lm.name || '랜드마크';
-  let lmLabel = `🏛️ ${lmName} (자원 ×2)`;
-  let textColor = '#f8fafc';
-  if (lm.contested) {
-    textColor = '#fde047';
-    lmLabel = `🏛️ ${lmName} 교전 중`;
-  } else if (isPlayer) {
-    textColor = '#7dd3fc';
-    lmLabel = `🏛️ ${lmName} 아군 점령! (×2⚡)`;
-  } else if (isEnemy) {
-    textColor = '#fca5a5';
-    lmLabel = `🏛️ ${lmName} 적군 점령!`;
-  } else if (lm.empty && Math.abs(lm.progress) > 1) {
-    textColor = '#cbd5e1';
-    lmLabel = `🏛️ ${lmName} 해제 중 ${Math.floor(Math.abs(lm.progress))}%`;
-  } else if (lm.progress > 1) {
-    textColor = '#7dd3fc';
-    lmLabel = `🏛️ ${lmName} 점령 중 ${Math.floor(lm.progress)}%`;
-  } else if (lm.progress < -1) {
-    textColor = '#fca5a5';
-    lmLabel = `🏛️ ${lmName} 적 점령 중 ${Math.floor(-lm.progress)}%`;
+  // 랜드마크가 화면 안에 처음 들어올 때 2초간 위치·이름 알림 자동 표시
+  if (!st.landmarkIntroShown && !st.landmarkAlert) {
+    const onScreen = (
+      pt.x >= 24 && pt.x <= canvas.width - 24 &&
+      pt.y >= 56 && pt.y <= canvas.height - 56
+    );
+    if (onScreen && typeof triggerLandmarkAlert === 'function') {
+      st.landmarkIntroShown = true;
+      triggerLandmarkAlert(st, `🏛️ ${st.landmark.name}`, '점령 시 자원 2배! (⚡×2)', 'gold');
+    }
   }
 
+  const alert = st.landmarkAlert;
+  if (!alert) return;
+
+  const elapsed = performance.now() - alert.createdAt;
+  const duration = alert.durationMs || 2000;
+  if (elapsed >= duration) {
+    st.landmarkAlert = null;
+    return;
+  }
+
+  const progress = Math.max(0, Math.min(1, elapsed / duration));
+
+  // 등장 탄성 팝업(0~0.18초) + 퇴장 부드러운 페이드아웃(1.65~2.0초)
+  let alpha = 1;
+  let popScale = 1;
+  let floatY = 0;
+
+  if (elapsed < 180) {
+    const p = elapsed / 180;
+    alpha = p;
+    popScale = 0.72 + Math.sin(p * Math.PI * 0.65) * 0.36;
+  } else if (elapsed > duration - 350) {
+    const p = (duration - elapsed) / 350;
+    alpha = Math.max(0, p);
+    floatY = -(1 - p) * 14;
+  }
+
+  const themes = {
+    player:  { border: '#38bdf8', glow: 'rgba(56, 189, 248, 0.85)',  bgTop: 'rgba(7, 45, 78, 0.94)',   bgBot: 'rgba(9, 18, 36, 0.96)', title: '#e0f2fe', sub: '#7dd3fc' },
+    enemy:   { border: '#ef4444', glow: 'rgba(239, 68, 68, 0.85)',   bgTop: 'rgba(92, 16, 22, 0.94)',  bgBot: 'rgba(24, 10, 14, 0.96)', title: '#fee2e2', sub: '#fca5a5' },
+    contest: { border: '#f97316', glow: 'rgba(249, 115, 22, 0.85)',  bgTop: 'rgba(92, 38, 10, 0.94)',  bgBot: 'rgba(24, 14, 10, 0.96)', title: '#ffedd5', sub: '#fdba74' },
+    neutral: { border: '#eab308', glow: 'rgba(234, 179, 8, 0.8)',    bgTop: 'rgba(66, 48, 12, 0.94)',  bgBot: 'rgba(20, 17, 10, 0.96)', title: '#fef9c3', sub: '#fde047' },
+    gold:    { border: '#facc15', glow: 'rgba(250, 204, 21, 0.9)',   bgTop: 'rgba(55, 42, 10, 0.95)',  bgBot: 'rgba(15, 23, 42, 0.96)', title: '#fef08a', sub: '#7dd3fc' }
+  };
+  const th = themes[alert.tone] || themes.gold;
+
+  // 랜드마크 바닥에 눈에 띄는 확장 파동 링 2겹
   ctx.save();
   ctx.translate(pt.x, pt.y);
-  ctx.scale(scale, scale);
-  drawLabelPill(lmLabel, 0, poleTopY - 12, textColor, accent, 11.5);
+  ctx.scale(scale, scale * squashY);
+  const pulse1 = (progress * 2.2) % 1;
+  ctx.beginPath();
+  ctx.arc(0, 0, 32 + pulse1 * 28, 0, Math.PI * 2);
+  ctx.strokeStyle = th.border;
+  ctx.globalAlpha = (1 - pulse1) * alpha * 0.85;
+  ctx.lineWidth = 3.2;
+  ctx.stroke();
+  ctx.restore();
+
+  // 청사 꼭대기 위 팝업 배너
+  const poleTopPx = (5 * tilt + 19 * tilt + 22 * tilt + 14) * scale;
+  const anchorX = Math.max(110, Math.min(canvas.width - 110, pt.x));
+  const anchorY = Math.max(76, pt.y - poleTopPx - 14 + floatY);
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(anchorX, anchorY);
+  ctx.scale(popScale, popScale);
+
+  const hasSub = !!alert.subText;
+  ctx.font = '900 15px sans-serif';
+  const titleW = ctx.measureText(alert.text).width;
+  ctx.font = 'bold 11.5px sans-serif';
+  const subW = hasSub ? ctx.measureText(alert.subText).width : 0;
+
+  const boxW = Math.max(150, Math.max(titleW, subW) + 32);
+  const boxH = hasSub ? 48 : 32;
+  const rx = -boxW / 2;
+  const ry = -boxH;
+  const r = 11;
+
+  // 외부 광채
+  ctx.shadowColor = th.glow;
+  ctx.shadowBlur = 18;
+
+  // 둥근 배너 + 아래쪽 포인터 삼각형
+  ctx.beginPath();
+  ctx.moveTo(rx + r, ry);
+  ctx.lineTo(rx + boxW - r, ry);
+  ctx.quadraticCurveTo(rx + boxW, ry, rx + boxW, ry + r);
+  ctx.lineTo(rx + boxW, ry + boxH - r);
+  ctx.quadraticCurveTo(rx + boxW, ry + boxH, rx + boxW - r, ry + boxH);
+  ctx.lineTo(8, ry + boxH);
+  ctx.lineTo(0, ry + boxH + 8);
+  ctx.lineTo(-8, ry + boxH);
+  ctx.lineTo(rx + r, ry + boxH);
+  ctx.quadraticCurveTo(rx, ry + boxH, rx, ry + boxH - r);
+  ctx.lineTo(rx, ry + r);
+  ctx.quadraticCurveTo(rx, ry, rx + r, ry);
+  ctx.closePath();
+
+  const bgGrad = ctx.createLinearGradient(0, ry, 0, ry + boxH);
+  bgGrad.addColorStop(0, th.bgTop);
+  bgGrad.addColorStop(1, th.bgBot);
+  ctx.fillStyle = bgGrad;
+  ctx.fill();
+
+  ctx.lineWidth = 2.4;
+  ctx.strokeStyle = th.border;
+  ctx.stroke();
+
+  // 텍스트 렌더링 (그림자 정리 후 선명하게)
+  ctx.shadowBlur = 0;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  ctx.font = '900 15px sans-serif';
+  ctx.fillStyle = th.title;
+  ctx.fillText(alert.text, 0, hasSub ? (ry + 17) : (ry + boxH / 2 + 0.5));
+
+  if (hasSub) {
+    ctx.font = 'bold 11.5px sans-serif';
+    ctx.fillStyle = th.sub;
+    ctx.fillText(alert.subText, 0, ry + 35);
+  }
+
   ctx.restore();
 }
 
@@ -1527,11 +1620,10 @@ function drawBattle() {
     if (u.team === 'player' && u.attackTargetId !== null) targetedIds.add(u.attackTargetId);
   });
 
-  // 2. 바닥 레이어: 랜드마크 점령 구역 + 점령 안내글(모든 유닛 아래에 배치) + 집결지 + 그룹 이동 단일 경로 점선
+  // 2. 바닥 레이어: 랜드마크 점령 구역 (상시 글자 완전 제거) + 집결지 + 그룹 이동 단일 경로 점선
   const lmPt = project(st.landmark.lat, st.landmark.lng);
   const lmScale = s * getSafePerspective(lmPt.y);
   drawLandmarkZone(st.landmark, lmPt, lmScale, squashY);
-  drawLandmarkLabel(st.landmark, lmPt, lmScale, tilt);
 
   if (st.baseSelected && st.rallyPoint) {
     const p1 = project(st.pBase.lat, st.pBase.lng);
@@ -1717,7 +1809,6 @@ function drawBattle() {
       return;
     }
 
-    // 이동 중인 목표(특히 공중 전투기)를 실시간으로 추적해 정확히 기체에 명중
     if (l.targetId !== null && l.targetId !== undefined) {
       const liveTarget = st.units.find(u => u.id === l.targetId && u.hp > 0);
       if (liveTarget) {
@@ -1746,7 +1837,6 @@ function drawBattle() {
         sy = p1.y + yOff;
       }
 
-      // 전투기를 조준할 때는 공중 전투기 기체 높이(-41.4 * tilt * ps2)에 정확히 도달
       const targetYOff = (l.targetKind === 'fighter') ? (-41.4 * tilt * ps2) : (-4 * tilt * ps2);
       const ex = p2.x, ey = p2.y + targetYOff;
       const maxL = l.maxLife || 10;
@@ -1835,7 +1925,6 @@ function drawBattle() {
         }
 
       } else if (l.kind === 'tank') {
-        // 보병·전차 및 전투기 모두 직선 궤적으로 포탄 발사
         const tTail = Math.max(0, t - 0.24);
         const tx = sx + (ex - sx) * t;
         const ty = sy + (ey - sy) * t;
@@ -1948,6 +2037,9 @@ function drawBattle() {
   st.effects = st.effects.filter(ef => ef.alpha > 0);
 
   drawFogOfWar(st, squashY);
+
+  // 2초간 눈에 띄는 랜드마크 위치 강조 알림 (전장의 안개 위에 선명하게 표시)
+  drawLandmarkAlert(st, lmPt, lmScale, tilt, squashY);
 
   st.floatingTexts.forEach(ft => {
     const pt = project(ft.lat, ft.lng);
