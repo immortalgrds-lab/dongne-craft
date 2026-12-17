@@ -134,6 +134,10 @@
             <span class="uc-item">✈️<b id="eFighter">0</b></span>
           </span>
         </div>
+        <div class="uc-counter-line">
+          <span>⚔️ 상성</span>
+          <b>전차 ▸ 보병(×1.5) · 전투기 ▸ 전차(×1.5) · 보병 ▸ 전투기(×1.4)</b>
+        </div>
       </div>
 
       <div id="battleToast" class="battle-toast"></div>
@@ -203,6 +207,7 @@
             보병
           </span>
           <span class="cost">⚡50</span>
+          <span class="counter-tag">vs✈️ ×1.4</span>
         </button>
         <button id="btn-tank" class="prod-btn" onclick="spawnPlayerUnit('tank', this)">
           <span class="prod-label">
@@ -210,18 +215,22 @@
             전차
           </span>
           <span class="cost">⚡100</span>
+          <span class="counter-tag">vs보병 ×1.5</span>
         </button>
         <button id="btn-fighter" class="prod-btn" onclick="spawnPlayerUnit('fighter', this)">
           <span class="prod-label">✈️전투기</span>
           <span class="cost">⚡120</span>
+          <span class="counter-tag">vs전차 ×1.5</span>
         </button>
         <button id="turretBtn" class="prod-btn turret-btn" onclick="toggleTurretBuild()">
           <span class="prod-label">🗼포탑</span>
           <span id="turretCost" class="cost">⚡90</span>
+          <span class="counter-tag tag-def">도로 방어</span>
         </button>
         <button id="skillBtn" class="prod-btn skill-btn" onclick="toggleAirstrike()">
           <span class="prod-label">🚀공습</span>
           <span id="skillCost" class="cost">⚡80</span>
+          <span class="counter-tag tag-skill">광역 폭격</span>
         </button>
       </div>
     </div>
@@ -305,6 +314,14 @@
       <div class="spinner"></div>
       <div id="loadingText" style="font-size:14px; font-weight:bold; color:#38bdf8;">교차로·최단 도로망 분석 중...</div>
       <div style="font-size:11px; color:#94a3b8;">모든 십자로와 삼거리를 연결해 최단 경로를 계산합니다</div>
+      <div class="loading-counter-tip">
+        <div class="lct-title">⚔️ 병종 상성 가이드</div>
+        <div class="lct-flow">
+          <span class="lct-chip">전차 ▸ 보병 <b>×1.5</b></span>
+          <span class="lct-chip">✈️전투기 ▸ 전차 <b>×1.5</b></span>
+          <span class="lct-chip">보병 ▸ ✈️전투기 <b>×1.4</b></span>
+        </div>
+      </div>
     </div>
 
     <!-- 전투 결과 모달 -->
