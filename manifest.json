@@ -1,0 +1,10 @@
+{
+  "name": "동네 크래프트",
+  "short_name": "동네크래프트",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#090e1a",
+  "theme_color": "#090e1a"
+}
